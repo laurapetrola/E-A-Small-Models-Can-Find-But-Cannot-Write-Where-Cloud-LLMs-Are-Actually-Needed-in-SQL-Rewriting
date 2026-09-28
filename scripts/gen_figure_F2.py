@@ -30,17 +30,16 @@ Y = 1.42                                   # linha do fluxo principal
 #       x     y     w     h    titulo              subtitulo                          fill   tracejado
 NOS = {
  "Q":  (0.45, Y,   0.82, 0.50, "ORIGINAL",        "query",                            "white", False),
- "B":  (1.52, Y,   1.02, 0.50, "measure baseline","warm-up + median of 3",            "white", False),
- "TB": (1.52, 2.58,1.34, 0.60, "BASELINE TIMEOUT","NOT a run\nnever in a denominator","0.93", True),
- "F":  (2.72, Y,   1.00, 0.50, "FIND",            "derive the strategy",              "white", False),
- "W":  (3.92, Y,   1.12, 0.50, "WRITE",           "emit the SQL\ncorrector may repair it",   "white", False),
- "S1": (5.10, Y,   1.06, 0.64, "S=1 GATE",        "full-scale execution\nresult hash","0.80", False),
- "MF": (6.45, 2.52,1.28, 0.50, "mechanics_failed","does not execute",                 "0.93", False),
- "EQ": (6.45, 1.86,1.28, 0.50, "eq_semantic",     "hash mismatch",                    "0.93", False),
- "NG": (6.45, 1.00,1.28, 0.50, "no_gain",         "S=1, no gain",                     "0.93", False),
- "LD": (6.45, 0.34,1.28, 0.50, "LAND",            "S=1, faster",                      "white", False),
+ "TB": (3.55, 2.58,1.50, 0.60, "INCOMPLETE ATTEMPT","no strategy, no rewrite\nnever in a denominator","0.93", True),
+ "F":  (2.00, Y,   1.00, 0.50, "FIND",            "derive the strategy",              "white", False),
+ "W":  (3.55, Y,   1.12, 0.50, "WRITE",           "emit the SQL\ncorrector may repair it",   "white", False),
+ "S1": (5.10, Y,   1.06, 0.78, "S=1 GATE",        "time original + rewrite\nwarm-up + median of 3\nresult hash, full scale","0.80", False),
+ "MF": (6.45, 2.52,1.28, 0.60, "Mechanical Failure\n(mech_f)","does not execute",       "0.93", False),
+ "EQ": (6.45, 1.86,1.28, 0.60, "Semantic Divergence\n(sem_d)","hash mismatch",          "0.93", False),
+ "NG": (6.45, 1.00,1.28, 0.60, "No Gain\n(neu / reg)","S=1, no gain",                   "0.93", False),
+ "LD": (6.45, 0.34,1.28, 0.60, "Speedup\n(spd)",  "faster beyond threshold",           "white", False),
 }
-SETAS = [("Q","B",""), ("B","F","ok"), ("F","W",""), ("W","S1",""),
+SETAS = [("Q","F",""), ("F","W",""), ("W","S1",""),
          ("S1","MF",""), ("S1","EQ",""), ("S1","NG",""), ("S1","LD","")]
 
 fig, ax = plt.subplots(figsize=(6.95, 3.02))
@@ -53,8 +52,9 @@ for k, (x, y, w, h, t, sub, fc, dash) in NOS.items():
     ax.add_patch(FancyBboxPatch((x-w/2, y-h/2), w, h,
                  boxstyle="round,pad=0.012,rounding_size=0.05", facecolor=fc,
                  edgecolor="black", lw=1.0, linestyle=(0,(2.5,1.6)) if dash else "solid", zorder=2))
-    ax.text(x, y+0.10, t, ha="center", va="center", fontsize=7.0, weight="bold", zorder=3)
-    ax.text(x, y-0.13, sub, ha="center", va="center", fontsize=5.4, color="0.25",
+    ax.text(x, y+0.12, t, ha="center", va="center", fontsize=6.3 if "\n" in t else 7.0,
+            weight="bold", linespacing=1.15, zorder=3)
+    ax.text(x, y-0.17, sub, ha="center", va="center", fontsize=5.4, color="0.25",
             linespacing=1.25, zorder=3)
 
 def seta(p0, p1, rot="", rad=0.0, dotted=False, lab=None, fs=5.4):
@@ -74,11 +74,18 @@ for a, b, rot in SETAS:
     else:                                            # leque do gate: sai da borda direita
         seta((xa+wa/2, ya + (0.16 if yb > ya else -0.16)), (xb-wb/2, yb), rad=0.0)
 
-# ⭐ timeout de baseline: SOBE, tracejado, fora do fluxo principal
-seta((1.52, Y+0.25), (1.52, 2.58-0.30), "does not finish in budget", lab=(1.52, 1.98))
+# ⭐ incomplete attempt: rises DASHED from a span covering FIND..GATE, not a single node — of
+#    the 513, we don't know exactly where they died.
+xf, _, wf, _ = borda("F")
+xs1, _, ws1, _ = borda("S1")
+span_y = Y + 0.35
+ax.plot([xf - wf/2, xs1 + ws1/2], [span_y, span_y], color="0.35", lw=1.0,
+        linestyle=(0, (1.6, 1.6)), zorder=1)
+mid_x = (xf + xs1) / 2
+seta((mid_x, span_y), (mid_x, 2.58-0.30), "does not finish in budget", lab=(mid_x, 2.02))
 # ⭐ re-estrategia: pontilhado, POR BAIXO de tudo, do gate de volta ao FIND
-seta((5.10, Y-0.32), (2.72, Y-0.25), "re-strategy (decomposed arms)", rad=-0.55, dotted=True,
-     lab=(3.90, 0.50))
+seta((5.10, Y-0.32), (2.00, Y-0.25), "re-strategy (decomposed arms)", rad=-0.55, dotted=True,
+     lab=(3.55, 0.50))
 
 fig.tight_layout(pad=0.12)
 fig.savefig(f"{OUT}/F2_harness.pdf"); fig.savefig(f"{OUT}/F2_harness.png", dpi=220)

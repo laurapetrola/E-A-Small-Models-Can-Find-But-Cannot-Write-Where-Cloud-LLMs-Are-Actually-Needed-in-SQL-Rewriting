@@ -63,7 +63,6 @@ def f3():
     ax.set_xlabel("reach of the model ALONE — raw arm (out of 21 queries)")
     ax.set_xlim(0.2, 7.9)
     ax.set_ylabel("gain from swapping the WRITER\n(queries more, or fewer)")
-    ax.set_title("Swapping the writer rescues the weak finder and hurts the strong one\n(all cells truncated to n=3)", fontsize=10)
     ax.legend(fontsize=8.5, loc="upper right", framealpha=1)
     ax.grid(axis="y", ls=":", lw=0.6, alpha=0.6)
     ax.set_xticks(sorted(set(xs)))
@@ -101,7 +100,6 @@ def f4():
     ax.set_xticks(list(x)); ax.set_xticklabels(rot, fontsize=9)
     ax.set_ylabel("queries reached (%)")
     ax.set_ylim(-12, 105)
-    ax.set_title("The cloud writer's gain is larger where the local model is weaker", fontsize=10.5)
     ax.legend(fontsize=8.5, loc="upper left", framealpha=1)
     ax.grid(axis="y", ls=":", lw=0.6, alpha=0.6)
     fig.tight_layout()
@@ -125,11 +123,11 @@ def f5():
             ("qwen/C1", "p1cloud_qwen_flash"), ("mistral/P1-1b", "p1cloud_mistral_flash"),
             ("llama/P1-1a", "p1cloud_llama_flash"), ("r1/P1-1c", "p1cloud_deepseek_flash")]),
     ]
-    ORDEM = [("mechanics_failed", "mechanical failure", "0.15", ""),
-             ("equivalence_failed_semantic", "non-equivalent", "0.45", "xxx"),
-             ("no_gain", "valid, no gain", "0.75", "..."),
-             ("rewrite_correct", "LAND", "white", "///"),
-             ("__outros__", "other (timeout, unverified)", "0.9", "\\\\")]
+    ORDEM = [("mechanics_failed", "Mechanical Failure (mech_f)", "0.15", ""),
+             ("equivalence_failed_semantic", "Semantic Divergence (sem_d)", "0.45", "xxx"),
+             ("no_gain", "No Gain (neu / reg)", "0.75", "..."),
+             ("rewrite_correct", "Speedup (spd)", "white", "///"),
+             ("__outros__", "Other (timeout, unverified)", "0.9", "\\\\")]
     rot, dados = [], []
     for gnome, cels in grupos:
         for cnome, store in cels:
@@ -161,14 +159,14 @@ def f5():
     ax.set_xticks(range(len(rot)))
     ax.set_xticklabels(rot, rotation=40, ha="right", fontsize=8)
     ax.set_ylabel("run outcome (%)")
-    ax.set_title("The cloud writer eliminates mechanical failure: 55-83% → 6%", fontsize=10.5)
-    ax.set_ylim(0, 128)
-    ax.legend(fontsize=8, ncol=3, loc="upper center", framealpha=1, bbox_to_anchor=(0.5, 1.02))
-    ax.annotate("", xy=(6.6, 104), xytext=(5.4, 104), arrowprops=dict(arrowstyle="->", lw=1.5))
-    ax.text(6.0, 106, "writer swap", ha="center", fontsize=8.5, style="italic")
+    ax.set_ylim(0, 100)
+    leg = ax.legend(fontsize=8, ncol=3, loc="lower center", framealpha=1, bbox_to_anchor=(0.5, 1.01))
+    ax.annotate("", xy=(6.6, 50), xytext=(5.4, 50), arrowprops=dict(arrowstyle="->", lw=1.5))
+    ax.text(6.0, 52, "writer swap", ha="center", fontsize=8.5, style="italic")
     fig.tight_layout()
-    fig.savefig(f"{OUT}/F5_mech_f_collapse.pdf")
-    fig.savefig(f"{OUT}/F5_mech_f_collapse.png", dpi=200)
+    fig.subplots_adjust(top=0.88)
+    fig.savefig(f"{OUT}/F5_mech_f_collapse.pdf", bbox_extra_artists=(leg,), bbox_inches="tight")
+    fig.savefig(f"{OUT}/F5_mech_f_collapse.png", dpi=200, bbox_extra_artists=(leg,), bbox_inches="tight")
     mf = [d[0] for d in dados if sum(d) > 0]
     print(f"  F5: mech_f local={[f'{v:.0f}' for v in mf[:6]]} · cloud={[f'{v:.0f}' for v in mf[6:]]}")
 
