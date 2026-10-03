@@ -1,16 +1,14 @@
 #!/usr/bin/env python
-"""#10b batch runner — one auto-feed pass against the REAL suggestion store.
+"""#10b batch runner — one auto-feed pass against the real suggestion store.
 
-Reads the discovery store (SUGGESTION_STORE_DIR), clusters the LLM suggestions, curates the reliable +
-teachable ones, DISTILLS each into a general rule, SEMANTIC-DEDUPs vs already-injected rules, and
-injects the survivors into learned_rules (the guided arm). This is the batch that turns the #10a manual
-step automatic — run it at the END of a discovery phase, never per-run (train/freeze reproducibility).
+Reads the discovery store (SUGGESTION_STORE_DIR), clusters the LLM suggestions, curates the reliable
+and teachable ones, distills each into a general rule, semantically dedups against already-injected
+rules, and injects the survivors into learned_rules (the guided arm). Run it at the end of a discovery
+phase, never per-run, to keep train/freeze reproducibility.
 
-PREREQ:
-  - point SUGGESTION_STORE_DIR at the rich DISCOVERY store (the one with real free-form runs), not a
-    cache-curve store.
-  - ollama up (embeddings for clustering + dedup; the TEACHER model for distillation).
-  - AUTO_FEED=on in .env (or pass --force). --dry-run reports without mutating learned_rules.
+Prereq: SUGGESTION_STORE_DIR points at the rich discovery store (real free-form runs, not a
+cache-curve store); ollama is up (embeddings for clustering/dedup, teacher model for distillation);
+AUTO_FEED=on in .env (or pass --force). --dry-run reports without mutating learned_rules.
 
 Usage:
   python scripts/run_auto_feed.py --dry-run          # review what WOULD be injected
@@ -21,7 +19,7 @@ import json
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root → `import src`
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dotenv import load_dotenv
 
@@ -42,7 +40,7 @@ def main():
     store = os.getenv("SUGGESTION_STORE_DIR", ".cache/suggestions")
     print(f"[auto-feed] store={store} · AUTO_FEED={os.getenv('AUTO_FEED', '(unset)')} · "
           f"dry_run={args.dry_run} · force={args.force}")
-    print(f"[auto-feed] regras já injetadas ANTES: {len(load_rules())}")
+    print(f"[auto-feed] rules already injected BEFORE: {len(load_rules())}")
 
     report = af.auto_feed(get_backend(), model_family=args.model_family,
                           force=args.force, dry_run=args.dry_run)
@@ -55,17 +53,17 @@ def main():
         st = r.get("status")
         if st in ("injected", "would_inject"):
             print(f"  ✅ {st} [{r.get('tier')}] name={r.get('name')} students={r.get('students')}")
-            print(f"      regra: {r.get('hint')}")
+            print(f"      rule: {r.get('hint')}")
         elif st == "skipped_duplicate":
-            print(f"  ⏭  duplicata semântica (não injetada): {(r.get('hint') or '')[:90]}")
+            print(f"  ⏭  semantic duplicate (not injected): {(r.get('hint') or '')[:90]}")
         elif st in ("rejected_criteria", "not_teachable", "no_hint"):
             print(f"  ·  {st}: {r.get('representative')}")
         elif st == "disabled":
-            print("  ⚠️  AUTO_FEED off e sem --force → nada rodou (use --dry-run ou --force).")
+            print("  ⚠️  AUTO_FEED off and no --force → nothing ran (use --dry-run or --force).")
 
     if not args.dry_run and args.force is False and counts.get("disabled"):
         return
-    print(f"\n[auto-feed] regras injetadas DEPOIS: {len(load_rules())}")
+    print(f"\n[auto-feed] rules injected AFTER: {len(load_rules())}")
 
 
 if __name__ == "__main__":

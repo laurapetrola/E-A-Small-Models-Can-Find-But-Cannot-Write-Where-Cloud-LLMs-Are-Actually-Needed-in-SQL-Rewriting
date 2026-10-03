@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # Writer ablation — FLASH arm, FRESH BATTERY (11 never-seen queries, queries/heldout_op2/TPCDS).
-#
-# Pairs against .cache/suggestions_system_pro_fresh (the PRO fresh cell, 11q x5).
-# WHY THIS CELL EXISTS: quality tied on the 21-query workload (pro 13 reach / 8 consistent vs
-# flash 12 / 9), so the workload alone cannot decide the canonical writer. The fresh battery is
-# where the writer works WITHOUT rule coverage — the condition most likely to separate them.
+# Pairs against .cache/suggestions_system_pro_fresh (the PRO fresh cell, 11q x5): quality tied on
+# the 21-query workload, so this fresh, rule-free battery is what can separate the two writers.
 #
 # Setup mirrors the PRO fresh cell exactly (only CLOUD_CODER_MODEL differs):
 #   FIND  = qwen3:8b LOCAL, reasoning OFF, execution plan ON, validated rules ON
@@ -76,9 +73,4 @@ log "running 11 fresh queries x5 (resuming)..."
 restart_server && $PY scripts/run_matrix.py --runs 5 --resume --dirs heldout_op2 >>"$LOG" 2>&1
 log "###### FLASH FRESH ARM DONE (exit $?) ###### — next: latency micro-benchmark, then the writer decision."
 
-# Leave .env on the default writer so an interrupted session never starts a cell on the wrong one.
-# ⛔ O default era `deepseek-v4-pro` ATÉ 09/09/2026. Trocado para flash: o pro foi aposentado em
-#    14/09/2026 e passou a devolver Flash com o NOME pro — deixar o .env apontado para ele faria
-#    QUALQUER célula seguinte nascer mislabelada. O `setenv.py` agora recusa pro (exit 7), então
-#    esta linha abortaria o script no fim se não fosse corrigida.
 $SE CLOUD_CODER_MODEL=deepseek-v4-flash | tee -a "$LOG"

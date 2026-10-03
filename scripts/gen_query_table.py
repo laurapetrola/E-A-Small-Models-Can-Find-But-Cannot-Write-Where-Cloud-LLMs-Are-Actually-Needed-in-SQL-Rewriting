@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Gera a TABELA-PADRÃO por query de um doc de experimento (reescrita + índice + tempo).
+"""Generates the standard per-query table for an experiment doc (rewrite + index + time).
 
-Emite as linhas markdown do bloco "## Resumo por query" — o formato canônico dos docs
-(ver documentation/experiments/TEMPLATE_experiment_doc.md). Filosofia: docs REGENERÁVEIS,
-nunca números digitados à mão.
+Emits the markdown rows for the "## Per-query summary" block, the canonical doc format (see
+documentation/experiments/TEMPLATE_experiment_doc.md). Docs are regenerable; no number is typed
+by hand.
 
-Colunas: q | desfecho (3 runs) | melhor gain | inferência (mediana) | reescrita | índice (single) | índice workload
-  - desfecho: L=land · ng=no_gain · mf=mechanics_failed · eq=equiv-fail · to=timeout · unv=unverified
-  - melhor gain: melhor entre os runs que landaram; `lb`=lower-bound (original estourou → piso conservador)
-  - índice (single): a recomendação (tabela.coluna) + benefício simulado NA PRÓPRIA query
-  - índice workload: `agg X%` = benefício agregado no workload (21 queries) · `(N regr)` = quantas REGRIDEM (Achado 5)
+Columns: q | outcome (3 runs) | best gain | inference (median) | rewrite | index (single) | index workload
+  - outcome: L=land, ng=no_gain, mf=mechanics_failed, eq=equiv-fail, to=timeout, unv=unverified
+  - best gain: best among the runs that landed; `lb`=lower-bound (original timed out -> conservative floor)
+  - index (single): the recommendation (table.column) + simulated benefit on the query itself
+  - index workload: `agg X%` = aggregate benefit over the workload (21 queries), `(N regr)` = how many regress
 
-Uso:
+Usage:
   python scripts/gen_query_table.py <STORE_DIR> [MODEL_SUBSTR] [INDEX_STORE_DIR]
-    STORE_DIR      : ex. .cache/suggestions_tpcds_mysql
-    MODEL_SUBSTR   : filtro de label (default '' = todos +think sem +noplan). Ex.: '+noplan' p/ M2.
-    INDEX_STORE_DIR: default = STORE com 'suggestions'->'index_suggestions'
+    STORE_DIR      : e.g. .cache/suggestions_tpcds_mysql
+    MODEL_SUBSTR   : label filter (default '' = all +think without +noplan). E.g. '+noplan' for M2.
+    INDEX_STORE_DIR: default = STORE with 'suggestions' -> 'index_suggestions'
 """
 import json, glob, collections, hashlib, statistics, sys, os
 
@@ -35,9 +35,9 @@ _SMAP = {"rewrite_correct": "L", "no_gain": "ng", "mechanics_failed": "mf",
 
 def _canon(txt):
     s = (txt or "").lower()
-    for k, v in [("decorrel", "decorrelação"), ("lateral", "JOIN LATERAL"),
-                 ("materializ", "CTE/materialize"), ("pre-filter", "pré-filtro CTE"),
-                 ("prefilter", "pré-filtro CTE"), ("pré-filtr", "pré-filtro CTE"),
+    for k, v in [("decorrel", "decorrelation"), ("lateral", "JOIN LATERAL"),
+                 ("materializ", "CTE/materialize"), ("pre-filter", "pre-filter CTE"),
+                 ("prefilter", "pre-filter CTE"), ("pré-filtr", "pre-filter CTE"),
                  ("cte", "CTE"), ("reorder", "reorder joins"), ("window", "window")]:
         if k in s:
             return v
@@ -53,10 +53,8 @@ def _rewrite(ds):
 
 def _keep(d, model_substr):
     m = d.get("model") or ""
-    # substr EXPLÍCITO → honra (funciona p/ células de ablação: +nothink, +noplan, +schemalink…)
     if model_substr:
         return model_substr in m
-    # sem substr → fatia default: reasoning-ON + plano-ON (as células principais)
     if "+think" not in m or "nothink" in m:
         return False
     return "+noplan" not in m
@@ -80,7 +78,7 @@ def main(store, model_substr="", idx_store=None):
         try: return int(n[1:])
         except Exception: return 999
 
-    print("| q | desfecho (3) | melhor gain | infer (med) | reescrita | índice (single) | índice workload |")
+    print("| q | outcome (3) | best gain | infer (med) | rewrite | index (single) | index workload |")
     print("|---|---|---|---|---|---|---|")
     for qh, ds in sorted(q.items(), key=lambda kv: qnum(nm.get(kv[0], "z999"))):
         n = nm.get(qh, "?")

@@ -1,21 +1,10 @@
 #!/usr/bin/env bash
-# SONDA DO ORÇAMENTO DE AQUECIMENTO — q38, n=5.
+# WARMUP-BUDGET PROBE — q38, n=5.
 #
-# PERGUNTA: os timeouts de baseline da q38 no C1 são a query sendo pesada, ou o AQUECIMENTO
-# estourando o orçamento antes de chegar às runs quentes?
-#
-# EVIDÊNCIA QUE MOTIVA: 138 registros da q38 no corpo, a original completou em 122 deles. No C1 de
-# hoje ela alterna timeout/sucesso, e quando completa varia de 1,1 s a 19,1 s — 17× na MESMA query,
-# no MESMO banco, no MESMO dia, e sem órfãs no ar. Isso é cache, não capacidade da query.
-#
-# O QUE MUDA: só `WARMUP_TIMEOUT_S`. As runs CRONOMETRADAS seguem em 45 s (executor.py:172), então
-# nenhum número reportado muda de regime — o aquecimento é descartado de qualquer forma.
-#
-# LEITURA: se as 5 runs completarem (contra ~50% de timeout no C1), o orçamento do aquecimento é a
-# causa e vira decisão de congelamento. Se continuarem estourando, a causa é outra e o C1 segue
-# como está.
-#
-# ⚠️ Store SEPARADO — não contamina o C1, que fica preservado com as suas 11 runs reais.
+# Question: are q38's baseline timeouts in C1 the query being heavy, or warmup eating the budget
+# before the timed runs even start? Only WARMUP_TIMEOUT_S changes here (180s instead of the usual
+# budget); the timed runs still use 45s (executor.py:172), so no reported number changes regime —
+# warmup is discarded either way. Uses a separate store so C1's own runs are not touched.
 set -u
 cd "/home/laurapetrola/projects/Athena-2.0" || exit 1
 
@@ -28,7 +17,7 @@ mkdir -p logs/campanhas; : > "$LOG"
 log(){ echo "[$(date +%d/%m\ %H:%M:%S)] $*" | tee -a "$LOG"; }
 
 if ps -eo args --no-headers | grep -q "[r]un_matrix.py"; then
-  log "ABORT: outra célula está rodando. Um servidor, um .env."; exit 1
+  log "ABORT: another cell is running. One server, one .env."; exit 1
 fi
 
 restart_server(){
@@ -36,18 +25,17 @@ restart_server(){
   sleep 3
   nohup $PY -m uvicorn src.main:app --port 8000 >>"$LOG.server" 2>&1 &
   for i in $(seq 1 60); do ss -ltn 2>/dev/null | grep -q ':8000' && { log "  server UP"; sleep 2; return 0; }; sleep 1; done
-  log "  server não subiu"; return 1
+  log "  server did not come up"; return 1
 }
 
-log "###### SONDA AQUECIMENTO — q38 · n=5 · WARMUP_TIMEOUT_S=180 (cronometradas seguem 45 s) ######"
+log "###### WARMUP PROBE — q38 · n=5 · WARMUP_TIMEOUT_S=180 (timed runs stay at 45s) ######"
 docker start tpcds tpcds-pg-sf1 >/dev/null 2>&1
 for i in $(seq 1 30); do
-  (exec 3<>/dev/tcp/127.0.0.1/5435) 2>/dev/null && (exec 4<>/dev/tcp/127.0.0.1/5437) 2>/dev/null && { exec 3>&- 4>&-; log "  bancos UP"; break; }
+  (exec 3<>/dev/tcp/127.0.0.1/5435) 2>/dev/null && (exec 4<>/dev/tcp/127.0.0.1/5437) 2>/dev/null && { exec 3>&- 4>&-; log "  databases UP"; break; }
   sleep 3
 done
 PW=$(docker inspect tpcds --format '{{range .Config.Env}}{{println .}}{{end}}' | grep '^POSTGRES_PASSWORD=' | cut -d= -f2)
 
-# config IDÊNTICA ao C1 (p1_cloud.sh qwen deepseek-v4-flash) — só o aquecimento muda
 $SE "MODEL_FAMILY=qwen-reasoning" "REASONING=on" TWO_AGENT_MODE=on RUN_ARM=aided \
    WRITER_BACKEND=cloud "FIND_BACKEND=local" "CLOUD_FIND_MODEL=${WRITER}" \
    "CLOUD_CODER_MODEL=${WRITER}" WRITER_REASONING=on \
@@ -61,10 +49,10 @@ $SE "MODEL_FAMILY=qwen-reasoning" "REASONING=on" TWO_AGENT_MODE=on RUN_ARM=aided
 
 bash scripts/campanhas/kill_orphans.sh | tee -a "$LOG"
 log "ANALYZE..."
-$PY scripts/analyze_dbs.py >>"$LOG" 2>&1 && log "  ANALYZE ok" || { log "  ANALYZE FALHOU"; exit 1; }
+$PY scripts/analyze_dbs.py >>"$LOG" 2>&1 && log "  ANALYZE ok" || { log "  ANALYZE FAILED"; exit 1; }
 rm -f .cache/schema_cache.json
 restart_server || exit 1
 
 $PY scripts/run_matrix.py --runs 5 --resume --dirs curated heldout non-curated --only q38 >>"$LOG" 2>&1
-log "###### SONDA DONE (exit $?) ######"
+log "###### PROBE DONE (exit $?) ######"
 touch .cache/.queue_probe_warmup.DONE

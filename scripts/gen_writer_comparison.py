@@ -1,15 +1,9 @@
 #!/usr/bin/env python3
-"""Paired flash x pro comparison, GENERATED from the stores, in the canonical per-query format.
+"""Paired flash x pro writer comparison, generated from the stores, in the canonical per-query format.
 
-WHY GENERATED AND NOT WRITTEN BY HAND
-    Twice on 18/08 a hand-read of these stores produced a false alarm, both times by treating a
-    LOWER BOUND (the original timed out: "at least X%") as a MEASURED gain. Here the two never share
-    a column, and the doc is recomputed on every call so it cannot drift from the data.
-
-COLUMNS — the canonical template already used by the other result docs, plus one correction:
-    the inference column now includes the WRITER. The old docs reported `total_inference_ms`, which
-    sums only the LOCAL components — and the writer is ~4.6 min of a ~10 min run, so that number was
-    hiding most of the LLM time. Both are printed, so old and new docs stay comparable.
+Generated rather than hand-written so a lower bound (original timed out: "at least X%") is never
+read as a measured gain — the two never share a column. The inference column includes both local
+and writer LLM time, since the writer alone is a large share of total run time.
 
 USAGE
     python scripts/gen_writer_comparison.py --out documentation/experiments/final/p2/writer_flash_vs_pro.md
@@ -88,17 +82,17 @@ def technique(runs):
 def gain(runs):
     lands = [x for x in runs if x["outcome"] == "rewrite_correct"]
     if not lands:
-        return "não"
+        return "no"
     med = [x["metrics"]["execution_time"].get("improvement_pct") for x in lands]
     med = [m for m in med if m is not None]
     if med:
-        return f"**sim** {max(med):.1f}%"
+        return f"**yes** {max(med):.1f}%"
     lb = [x["metrics"]["execution_time"].get("improvement_lower_bound_pct") for x in lands]
     lb = [m for m in lb if m is not None]
     prov = any(x.get("float_sensitive_sf1_only") for x in lands)
     if lb:
-        return f"**sim** ≥{max(lb):.1f}%" + (" ⚠️prov." if prov else "")
-    return "**sim** (sem número)"
+        return f"**yes** ≥{max(lb):.1f}%" + (" ⚠️prov." if prov else "")
+    return "**yes** (no number)"
 
 
 def infer(runs):
@@ -127,7 +121,7 @@ def index_cells(recs):
         m = r.get("measured_read_benefit_pct")
         return m if m is not None else (r.get("estimated_benefit_pct") or 0)
     best = max(recs, key=benefit)
-    tag = "medido" if best.get("measured_read_benefit_pct") is not None else "estimado"
+    tag = "measured" if best.get("measured_read_benefit_pct") is not None else "estimated"
     single = f"{best.get('table')}.{best.get('column')} {benefit(best):.1f}% ({tag})"
     aggs = [r.get("workload_aggregate_benefit_pct") for r in recs
             if r.get("workload_aggregate_benefit_pct") is not None]
@@ -144,60 +138,60 @@ def main():
     data = {tag: (load_runs(store, names), load_indexes(store, names)) for tag, store in ARMS}
 
     ts = [x["timestamp"] for runs, _ in data.values() for v in runs.values() for x in v]
-    window = f"{min(ts)[:16]} → {max(ts)[:16]}" if ts else "(sem runs)"
+    window = f"{min(ts)[:16]} → {max(ts)[:16]}" if ts else "(no runs)"
 
     L = []
-    L.append("# Sonda 0b — o writer: `flash` × `pro`\n")
-    L.append(f"**Gerado em {datetime.now().strftime('%d/%m/%Y %H:%M')}** por "
-             "`scripts/gen_writer_comparison.py` · **janela das runs:** " + window + "\n")
-    L.append("> ⚠️ **Tabelas geradas do store.** Não editar à mão — regenerar. A prosa é humana.\n")
+    L.append("# Probe 0b — the writer: `flash` × `pro`\n")
+    L.append(f"**Generated on {datetime.now().strftime('%d/%m/%Y %H:%M')}** by "
+             "`scripts/gen_writer_comparison.py` · **run window:** " + window + "\n")
+    L.append("> ⚠️ **Tables generated from the store.** Do not edit by hand — regenerate. The prose is human.\n")
 
-    L.append("## Por que este teste existe\n")
-    L.append("A decisão de trocar o writer para o `flash` economiza **~US$ 19** no que falta da "
-             "campanha. Só que a comparação `flash`×`pro` em que essa decisão se apoiava foi medida "
-             "**com regras ON e com o masking vazando** — uma configuração que não entregamos mais. "
-             "Decidir o writer com ela seria decidir com base num sistema que não existe.\n")
-    L.append("Esta sonda refaz a comparação **na composição que o P2 entrega**: regras OFF, masking "
-             "corrigido, plano ON, índice validado por execução. Uma variável muda — o tier do "
-             "writer. Ela roda **antes** das células caras porque o writer é componente da "
-             "arquitetura: escolher errado obrigaria a refazer tudo que vier depois.\n")
-    L.append("⚠️ **É sonda, não resultado.** 4 queries não viram tabela de paper; o número publicável "
-             "é o da célula cheia (21 queries). O papel dela é decidir, não medir.\n")
+    L.append("## Why this test exists\n")
+    L.append("Switching the writer to `flash` saves **~US$ 19** on what remains of the campaign. "
+             "But the `flash`×`pro` comparison that decision rested on was measured "
+             "**with rules ON and with masking leaking** — a configuration we no longer ship. "
+             "Deciding the writer on it would mean deciding based on a system that does not exist.\n")
+    L.append("This probe redoes the comparison **in the composition P2 ships**: rules OFF, masking "
+             "fixed, plan ON, index validated by execution. One variable changes — the writer's "
+             "tier. It runs **before** the expensive cells because the writer is an architecture "
+             "component: choosing wrong would force redoing everything that comes after.\n")
+    L.append("⚠️ **This is a probe, not a result.** 4 queries do not become a paper table; the "
+             "publishable number is the full cell's (21 queries). Its role is to decide, not to measure.\n")
 
     for tag, store in ARMS:
         runs, idx = data[tag]
         L.append(f"## `{tag}`\n")
         got = {q: runs.get(q) for q in PROBE_QUERIES if runs.get(q)}
         if not got:
-            L.append("_ainda não rodou._\n")
+            L.append("_has not run yet._\n")
             continue
-        L.append("| q | desfecho | melhoria | inferência LLM (med) | técnica do FIND | índice (single) | índice workload |")
+        L.append("| q | outcome | gain | LLM inference (med) | FIND technique | index (single) | index workload |")
         L.append("|---|---|---|---|---|---|---|")
         for q in PROBE_QUERIES:
             v = runs.get(q)
             if not v:
-                L.append(f"| `{q}` | — não rodou — | | | | | |")
+                L.append(f"| `{q}` | — did not run — | | | | | |")
                 continue
             desf = " · ".join(ABBR.get(x["outcome"], x["outcome"][:2]) for x in v)
             si, wl = index_cells(idx.get(q))
             L.append(f"| `{q}` | {desf} | {gain(v)} | {infer(v)} | {technique(v)} | {si} | {wl} |")
         L.append("")
 
-    L.append("## Como ler\n")
-    L.append("- **desfecho**: um por run, em ordem. `L` land · `ng` sem ganho · `mf` falha mecânica · "
-             "`to` timeout · `eq` falha de equivalência.\n")
-    L.append("- **melhoria**: `sim` só quando houve land COM ganho. Um **`≥`** é **limite inferior** — "
-             "a original não completa em escala real, então o ganho verdadeiro é MAIOR. "
-             "`⚠️prov.` = land **provisório**: equivalência verificada em escala reduzida, que "
-             "**refuta mas não certifica**.\n")
-    L.append("> ⛔ **Nunca comparar `≥X%` com `X%`** como se fossem a mesma régua. Foi essa confusão "
-             "que gerou dois alarmes falsos em 18/08.\n")
-    L.append("- **inferência**: tempo TOTAL de LLM por run (mediana), com a parte do writer "
-             "destacada. ⚠️ Os docs antigos reportavam só `total_inference_ms`, que soma apenas os "
-             "componentes **locais** — e o writer é ~46% do relógio. O número daqui é maior porque "
-             "está **mais completo**, não porque o sistema ficou mais lento.\n")
-    L.append("- **índice**: `(medido)` = índice criado de verdade e cronometrado; `(estimado)` = "
-             "custo do planner. As células anteriores a 18/08 12:28 são todas estimadas.\n")
+    L.append("## How to read\n")
+    L.append("- **outcome**: one per run, in order. `L` land · `ng` no gain · `mf` mechanical failure · "
+             "`to` timeout · `eq` equivalence failure.\n")
+    L.append("- **gain**: `yes` only when there was a land WITH gain. A **`≥`** is a **lower bound** — "
+             "the original does not complete at real scale, so the true gain is LARGER. "
+             "`⚠️prov.` = **provisional** land: equivalence verified at reduced scale, which "
+             "**refutes but does not certify**.\n")
+    L.append("> ⛔ **Never compare `≥X%` with `X%`** as if they were the same ruler. That confusion "
+             "is what produced two false alarms on 18/08.\n")
+    L.append("- **inference**: TOTAL LLM time per run (median), with the writer's share "
+             "highlighted. ⚠️ The old docs reported only `total_inference_ms`, which sums only the "
+             "**local** components — and the writer is ~46% of the clock. The number here is larger "
+             "because it is **more complete**, not because the system got slower.\n")
+    L.append("- **index**: `(measured)` = index actually created and timed; `(estimated)` = "
+             "planner cost. Cells before 18/08 12:28 are all estimated.\n")
 
     txt = "\n".join(L)
     if a.out:

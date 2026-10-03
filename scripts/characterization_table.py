@@ -17,7 +17,7 @@ Usage: python scripts/characterization_table.py [--csv]
 import argparse, glob, json, os, re
 from collections import defaultdict
 
-STORE = os.getenv("SUGGESTION_STORE_DIR", ".cache/suggestions")  # raw=default; aided seta a env
+STORE = os.getenv("SUGGESTION_STORE_DIR", ".cache/suggestions")
 
 
 def _norm(s: str) -> str:
@@ -25,25 +25,23 @@ def _norm(s: str) -> str:
 
 
 def _genuine_reach(rec: dict) -> bool:
-    """A credible reach: the reached attempt exists and is a real RESTRUCTURE of the original (not the
-    original reformatted). (Syntax-level validity needs the backend; here we use the structural diff,
-    which already filters 'returned the original' and empty.)"""
+    """A credible reach: the reached attempt exists and is a real restructure of the original, not
+    a reformat (structural diff only; filters out 'returned the original' and empty)."""
     sql = (rec.get("reached_sql") or rec.get("optimized_sql") or "").strip()
     raw = (rec.get("raw_sql") or "").strip()
     return bool(sql) and _norm(sql) != _norm(raw)
 
 
 def classify(rec: dict) -> str:
-    """FIND × WRITE quadrante: a = FIND+WRITE+ganho (landed) · b = FIND mas WRITE botchado (mechanics
-    ou não-equivalente) · c = no reach · d = no-op válido (reach + S=1 ✓ mas sem ganho — planner já
-    achata, ou regride). NB: no_gain ⟹ o gate aprovou (S=1 passou), só faltou ganho → é 'd', não 'b'."""
+    """FIND x WRITE quadrant: a = FIND+WRITE+gain (landed) · b = FIND but WRITE botched (mechanics
+    or non-equivalent) · c = no reach · d = valid no-op (reach + S=1 passed but no gain — the
+    planner already flattens it, or it regresses). no_gain means the gate approved (S=1 passed),
+    just no gain, so it is 'd', not 'b'."""
     o = rec.get("outcome") or ""
     if o == "rewrite_correct":
         return "a"
     if o == "mechanics_failed" or o.startswith("equivalence_failed"):
         return "b"
-    # no_gain = reescreveu equivalente (S=1 ✓) mas sem ganho/regrediu → no-op VÁLIDO = classe d.
-    # (Distinto de b, que é WRITE quebrado. Só conta como reach genuíno; senão é c.)
     return "d" if _genuine_reach(rec) and o == "no_gain" else "c"
 
 
@@ -71,7 +69,7 @@ def main() -> None:
         c = cells[(model, engine, cond)]
         c["n"] += 1
         if r.get("timestamp"):
-            c["ts"].append(r["timestamp"][:10])   # DATA REAL do run (staleness à primeira vista — convenção 2026-07-13)
+            c["ts"].append(r["timestamp"][:10])
         if _genuine_reach(r):
             c["reach"] += 1
         if r.get("outcome") == "rewrite_correct":
@@ -81,15 +79,15 @@ def main() -> None:
         if is_false_positive(r):
             c["fp"] += 1
         if r.get("inference_ms") is not None:
-            c["inf"].append(r["inference_ms"])   # TOTAL LLM time/run (overhead metric — ~90% of pipeline)
+            c["inf"].append(r["inference_ms"])
         if r.get("outcome") == "timeout":
-            c["to"] += 1                          # timeouts (a sub-kind of class-c: model ran away, no output)
+            c["to"] += 1
         c[cls] += 1
 
     rows = []
     for (model, engine, cond), c in sorted(cells.items()):
         gain = f"{sum(c['gains'])/len(c['gains']):.1f}%" if c["gains"] else "—"
-        inf = f"{sum(c['inf'])/len(c['inf'])/1000:.0f}s" if c["inf"] else "—"   # mean LLM inference/run
+        inf = f"{sum(c['inf'])/len(c['inf'])/1000:.0f}s" if c["inf"] else "—"
         date = (min(c["ts"]) if min(c["ts"]) == max(c["ts"]) else f"{min(c['ts'])}–{max(c['ts'])}") if c["ts"] else "?"
         rows.append([model, engine, cond, date, c["n"], f"{c['reach']}/{c['n']}", f"{c['land']}/{c['n']}",
                      c["fp"], gain, inf, c["a"], c["b"], c["d"], c["c"], c["to"]])
@@ -107,7 +105,7 @@ def main() -> None:
     print("|" + "|".join("---" for _ in header) + "|")
     for row in rows:
         print("| " + " | ".join(str(x) for x in row) + " |")
-    print("\nclasses: a=FIND+WRITE+ganho (landed) · b=FIND but botched WRITE · d=no-op válido (S=1✓, sem ganho) "
+    print("\nclasses: a=FIND+WRITE+gain (landed) · b=FIND but botched WRITE · d=valid no-op (S=1✓, no gain) "
           "· c=did not reach. false-pos = rewrite the S=1 gate rejected (fast-but-wrong).")
 
 

@@ -1,25 +1,16 @@
 #!/usr/bin/env python3
-"""CANARY — validate the FIRST saved run of a cell before letting it spend the rest.
+"""CANARY — validate the first saved run of a cell before letting it spend the rest.
 
-WHY THIS EXISTS
-    Every expensive mistake in this campaign had the same shape: the cell ran to completion with the
-    WRONG configuration and we found out afterwards. Examples that actually happened:
-      * the masking layer leaked the schema catalogue -> 3 cells unusable for the privacy claim;
-      * `writer_inference_ms` arrived as 0.0 for weeks (field not declared in PipelineState) -> the
-        writer ablation had to be decided by a separate benchmark;
-      * `--resume` counted baseline timeouts as runs -> 3 queries silently under-sampled;
-      * a cell was launched pointing at the previous cell's store.
-    A canary turns "105 wasted runs" into "1 wasted run": it reads the first record and asserts that
-    what the record SAYS matches what the caller INTENDED.
+Reads the earliest real record in a store and checks that it matches the intended configuration
+(writer, rules, plan, masking, index-validation mode), so a misconfigured cell is caught after one
+run instead of after it completes. It checks the RECORD (what the server actually applied), not the
+.env (what was requested) — that distinction is the whole point.
 
-    It checks the RECORD, not the .env — .env says what was requested; the record says what the
-    server actually applied. That distinction is the whole point.
+Usage:
+  python scripts/canary_check.py <store> --writer cloud:deepseek-v4-flash --rules off \
+      --plan on --index executed [--find qwen-reasoning] [--masking on]
 
-USAGE
-    python scripts/canary_check.py <store> --writer cloud:deepseek-v4-flash --rules off \
-        --plan on --index executed [--find qwen-reasoning] [--masking on]
-
-    Exit 0 = the cell is configured as intended. Exit 1 = STOP, do not spend.
+Exit 0 = the cell is configured as intended. Exit 1 = stop, do not spend.
 """
 import argparse
 import glob
@@ -28,7 +19,7 @@ import sys
 
 
 def load_first(store):
-    """The earliest record that actually exercised the pipeline (a baseline timeout is not a run)."""
+    """Returns the earliest record that actually exercised the pipeline (a baseline timeout is not a run)."""
     recs = []
     for p in glob.glob(f".cache/suggestions_{store}/*.json"):
         try:
@@ -44,14 +35,14 @@ def load_first(store):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("store")
-    ap.add_argument("--writer")   # expected writer label, e.g. cloud:deepseek-v4-flash
-    ap.add_argument("--find")     # substring expected in the model label
+    ap.add_argument("--writer")
+    ap.add_argument("--find")
     ap.add_argument("--rules", choices=["on", "off"])
     ap.add_argument("--plan", choices=["on", "off"])
     ap.add_argument("--masking", choices=["on", "off"])
     ap.add_argument("--index", choices=["executed", "simulated"])
     ap.add_argument("--single-agent", action="store_true",
-                    help="cell 0d: assert the record carries NO FIND strategy (the cloud model works "
+                    help="cell 0d: assert the record carries no FIND strategy (the cloud model works "
                          "alone, the LITHE-shaped monolithic baseline)")
     a = ap.parse_args()
 
@@ -69,16 +60,11 @@ def main():
     if a.find and a.find not in model:
         fails.append(f"model label {model!r} does not contain {a.find!r}")
 
-    # 0d — the monolithic baseline. Its ENTIRE meaning is the ABSENCE of the weak model's strategy:
-    # if TWO_AGENT_MODE failed to turn off, the cell would compare the architecture against ITSELF,
-    # produce a tie, and the tie would look like evidence. That is the worst failure mode available
-    # here, because it is invisible in the aggregate numbers.
     if a.single_agent:
         strat = (r.get("strategy") or "").strip()
         if strat:
             fails.append(f"single-agent control STILL received a FIND strategy: {strat[:70]!r}")
 
-    # rules: apply_mode is what the server applied; rules_in_prompt PROVES they reached the prompt
     if a.rules:
         applied = bool(r.get("apply_mode"))
         in_prompt = list(r.get("rules_in_prompt") or [])
@@ -87,7 +73,6 @@ def main():
         if a.rules == "off" and (applied or in_prompt):
             fails.append(f"rules should be OFF: apply_mode={applied} rules_in_prompt={in_prompt}")
 
-    # plan / masking leave their mark in the model label (noplan / schemalink)
     if a.plan == "off" and "noplan" not in model:
         fails.append(f"plan should be OFF but label has no 'noplan': {model!r}")
     if a.plan == "on" and "noplan" in model:
@@ -95,23 +80,15 @@ def main():
     if a.masking == "on" and "schemalink" not in model:
         fails.append(f"masking+schema-linking expected but label lacks 'schemalink': {model!r}")
 
-    # index validation: the field only exists when the index was MEASURED by execution
     if a.index:
         idx = _index_validation(a.store)
-        # ⚠️ `absent` NÃO é falha (correção 22/08). O eixo de índice é caminho de ESCALADA: só dispara
-        # quando a reescrita falha, não muda nada, é marginal, ou a LLM cita índice. Se a query do
-        # canário LANDA limpo, não existe registro de índice — e isso é o sistema funcionando, não
-        # configuração errada. A primeira versão barrava por isso e matou o C1 e o C2 em 22/08 14:21,
-        # cada um depois de 1 run. Só um valor REAL divergente ('estimated' onde se espera 'executed')
-        # é motivo para abortar.
         if a.index == "executed" and idx == "absent":
-            print(f"CANARY: sem registro de índice ainda em {a.store} — o eixo é de ESCALADA e a run "
-                  f"do canário landou; não é erro. Índice não verificado nesta checagem.")
+            print(f"CANARY: no index record yet in {a.store} — the index axis is an escalation path and "
+                  f"the canary run landed cleanly; this is not an error. Index not verified in this check.")
         elif a.index == "executed" and idx != "executed":
             fails.append(f"index validation is {idx!r}, expected 'executed' "
                          f"(the recommendation would rest on a cost ESTIMATE)")
 
-    # writer instrumentation: 0 tokens means the cost/latency fields are being dropped again
     m = r.get("metrics") or {}
     if writer.startswith("cloud:") and not (m.get("writer_tokens_out") or 0):
         fails.append("writer_tokens_out is 0 — cost instrumentation is not reaching the store")
@@ -127,24 +104,9 @@ def main():
 
 
 def _index_validation(store):
-    """A célula CONSEGUE validar índice por execução? — checagem de CAPACIDADE, não de sorteio.
-
-    ⛔ O QUE ESTAVA ERRADO (corrigido 07/09). A versão anterior devolvia o rótulo do **PRIMEIRO**
-    registro que o `glob` encontrasse — e a ordem do `glob` é arbitrária. Numa célula com registros
-    dos dois tipos, o canário aprovava ou reprovava **por sorteio**.
-      · Caso real: o `p1cloud_mistral_flash` tem **25 `executed` e 15 `estimated`** — a célula mede
-        índice perfeitamente — e mesmo assim o canário a barrou DUAS vezes (07/09 07:03 e 12:07),
-        parando a cadeia da nuvem em ambas.
-      · O mesmo defeito existia do outro lado: o C1 passava com 54 `estimated` no meio, porque
-        calhava de achar um `executed` antes.
-
-    ✅ A REGRA CERTA: o canário existe para responder *"esta configuração CONSEGUE medir índice
-    executando?"*. Uma recomendação que não completou no orçamento não torna a célula incapaz — ela
-    apenas fica de fora das claims de índice (o `gen_cell_doc.py` já não imprime percentual sem
-    medição). Basta UMA medição bem-sucedida para a capacidade estar demonstrada.
-    ⛔ Isto NÃO afrouxa a régua do dado: `estimated` continua fora de toda claim de índice. O que muda
-    é só o que BLOQUEIA uma célula inteira.
-    """
+    """Can this cell validate an index by execution at all? A capability check, not a per-record draw:
+    passes if ANY recommendation in the store achieved 'executed' validation, since a single successful
+    measurement already demonstrates the capability (a record that is merely 'estimated' does not)."""
     vistos = set()
     for p in glob.glob(f".cache/index_{store.replace('suggestions_', '')}/*.json"):
         try:
@@ -156,7 +118,6 @@ def _index_validation(store):
                 vistos.add(rec["validation"])
     if not vistos:
         return "absent"
-    # capacidade demonstrada por QUALQUER medição bem-sucedida
     return "executed" if "executed" in vistos else sorted(vistos)[0]
 
 

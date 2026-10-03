@@ -1,20 +1,13 @@
 #!/usr/bin/env python3
-"""F2 — O CAMINHO DE UMA RUN. Diagrama do harness (nao le store).
+"""F2 - the path of one run through the harness (does not read a store).
 
-⚠️ LARGURA: o .tex poe a F2 em `figure*` com \\textwidth (~7 pol). Por isso o fluxo corre da
-   ESQUERDA para a DIREITA e os quatro desfechos empilham a direita: e o formato que ocupa
-   a largura disponivel sem crescer em altura.
+Flows left to right in a `figure*` spanning \\textwidth (~7 in), with the four outcomes
+stacked on the right. The figure has to show: FIND and WRITE as separate steps (the paper's
+thesis); the S=1 gate as execution-based, not an LLM judge; an incomplete attempt drawn
+visually outside the main flow, since it can die anywhere between FIND and the gate; and the
+dotted re-strategy loop back to FIND.
 
-⭐ O QUE A FIGURA TEM DE ENTREGAR, e por isso nao pode encolher mais:
-   1. FIND e WRITE como passos separados — e a tese do paper;
-   2. o gate S=1 por EXECUCAO, nao juiz-LLM;
-   3. o TIMEOUT DE BASELINE visualmente FORA do fluxo (traco tracejado, acima) — e o ponto
-      que mais confunde leitor, e a figura resolve de graca o que o texto gasta um paragrafo
-      explicando;
-   4. o laco de re-estrategia, pontilhado, voltando ao FIND.
-
-⛔ Sem losangos: as F1/F3/F4/F5 usam caixa arredondada. A bifurcacao se le pelas arestas
-   rotuladas, nao pela forma.
+Boxes are rounded, never diamonds - branching is read from the labeled edges, not the shape.
 """
 import matplotlib
 matplotlib.use("Agg")
@@ -22,12 +15,8 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
 
 OUT = "documentation/article/experimentation_article/figures"
-Y = 1.42                                   # linha do fluxo principal
+Y = 1.42
 
-# ⭐ A CONDICAO VAI DENTRO DA CAIXA DE DESFECHO, nao no rotulo da seta. Entre o gate e os
-#    desfechos sobram ~0,2 pol: nao cabe texto ali. Assim as setas ficam limpas e cada
-#    desfecho carrega o proprio criterio.
-#       x     y     w     h    titulo              subtitulo                          fill   tracejado
 NOS = {
  "Q":  (0.45, Y,   0.82, 0.50, "ORIGINAL",        "query",                            "white", False),
  "TB": (3.55, 2.58,1.50, 0.60, "INCOMPLETE ATTEMPT","no strategy, no rewrite\nnever in a denominator","0.93", True),
@@ -71,11 +60,9 @@ for a, b, rot in SETAS:
     xa, ya, wa, _ = borda(a); xb, yb, wb, _ = borda(b)
     if abs(ya - yb) < 0.01:
         seta((xa+wa/2, ya), (xb-wb/2, yb), rot)
-    else:                                            # leque do gate: sai da borda direita
+    else:
         seta((xa+wa/2, ya + (0.16 if yb > ya else -0.16)), (xb-wb/2, yb), rad=0.0)
 
-# ⭐ incomplete attempt: rises DASHED from a span covering FIND..GATE, not a single node — of
-#    the 513, we don't know exactly where they died.
 xf, _, wf, _ = borda("F")
 xs1, _, ws1, _ = borda("S1")
 span_y = Y + 0.35
@@ -83,7 +70,6 @@ ax.plot([xf - wf/2, xs1 + ws1/2], [span_y, span_y], color="0.35", lw=1.0,
         linestyle=(0, (1.6, 1.6)), zorder=1)
 mid_x = (xf + xs1) / 2
 seta((mid_x, span_y), (mid_x, 2.58-0.30), "does not finish in budget", lab=(mid_x, 2.02))
-# ⭐ re-estrategia: pontilhado, POR BAIXO de tudo, do gate de volta ao FIND
 seta((5.10, Y-0.32), (2.00, Y-0.25), "re-strategy (decomposed arms)", rad=-0.55, dotted=True,
      lab=(3.55, 0.50))
 

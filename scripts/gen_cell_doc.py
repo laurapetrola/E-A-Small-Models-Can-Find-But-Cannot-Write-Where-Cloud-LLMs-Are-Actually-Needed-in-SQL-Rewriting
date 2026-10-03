@@ -9,6 +9,15 @@ from the data removes that whole class of mistake, and makes the doc regenerable
 It emits the canonical template's factual sections; the narrative (conclusion at the top, threats)
 stays human — but it can never disagree with the data.
 
+With --out, everything above the "GENERATED BELOW" marker in an existing file is preserved
+verbatim and everything below is rewritten. Never hand-concatenate the narrative onto the
+generated output — the self-check at the end of main() exists because that produced duplicated
+and lost narratives before.
+
+The cell's WRITE label is the most frequent writer among its real runs, never just the first
+record — a baseline timeout has no writer, so reading it from one record can mislabel an
+aided-cloud cell as RAW.
+
 USAGE
     python scripts/gen_cell_doc.py <store> [--out path.md]
 """
@@ -39,14 +48,8 @@ def query_names():
 
 
 def query_benchmarks():
-    """hash -> benchmark, lido do DIRETÓRIO (`queries/<split>/<BENCH>/…`), não do nome da query.
-
-    Por que existe (26/08): nenhum doc de `final/p1` dizia de QUAL dataset e QUAL banco tratava —
-    era preciso abrir o store para descobrir. Com TPC-DS e JOB/IMDb rodando em Postgres e MySQL, são
-    quatro combinações, e um doc sem selo é um convite a comparar coisas de células diferentes.
-    ⛔ Não inferir o benchmark pela CONTAGEM de queries (13 vs 21): uma célula incompleta de TPC-DS
-    tem 13 queries e seria rotulada IMDb.
-    """
+    """Maps hash -> benchmark, read from the directory (`queries/<split>/<BENCH>/...`), never
+    inferred from the query count, since an incomplete TPC-DS cell could be mistaken for IMDb."""
     out = {}
     for f in glob.glob("queries/*/*/*.json"):
         try:
@@ -63,7 +66,7 @@ def query_benchmarks():
 
 
 def load_index(cell, names):
-    """Recomendações de índice por query, do store de índice da célula."""
+    """Index recommendations per query, from the cell's index store."""
     per = defaultdict(list)
     for f in glob.glob(f".cache/index_{cell}/*.json"):
         try:
@@ -95,17 +98,13 @@ def before_after(runs, lands):
             g = et.get("improvement_pct")
             if g is not None and (best_gain is None or g > best_gain):
                 best, best_gain = et, g
-        if best is None:                       # provisional land: only a lower bound exists
+        if best is None:
             best = ((lands[0].get("metrics") or {}).get("execution_time") or {})
         o = best.get("original_ms") or best.get("original_floor_ms")
         n = best.get("optimized_ms")
         mark = " (floor)" if best.get("original_ms") is None and best.get("original_floor_ms") else ""
         if o or n:
             return f"{_fmt_ms(o)} → {_fmt_ms(n)}{mark}"
-    # No land: still report what the ORIGINAL costs, so the reader can tell a hard-for-the-model
-    # query (fast original) from a genuinely heavy one.
-    # ⚠️ Guarded access: a `timeout` record has no measurement block at all (the client gave up before
-    # the server answered), so `metrics` / `execution_time` can be missing or None.
     origs = []
     for x in runs:
         et = ((x.get("metrics") or {}).get("execution_time") or {})
@@ -119,25 +118,8 @@ def before_after(runs, lands):
 
 
 def index_cells(recs):
-    """(melhor índice, impacto no workload).
-
-    ⛔ SÓ REPORTA NÚMERO QUANDO ELE FOI MEDIDO POR EXECUÇÃO (04/09, pedido da usuária).
-
-    A versão anterior caía para a estimativa do planner em silêncio — o número aparecia com a MESMA
-    tipografia do medido, e a única diferença era a palavra "(estimado)" no fim da célula. Isso fez
-    com que docs inteiros de MySQL exibissem percentuais de ganho de índice que **nunca foram
-    cronometrados**: as 19 células MySQL do projeto têm 100% de `validation: estimated` (ou nem o
-    campo, nas anteriores a 18/08), porque o caminho "cria o índice e EXECUTA" só existia no backend
-    PostgreSQL até 03/09.
-
-    ⭐ POR QUE NÃO BASTA ROTULAR. Os próprios dados do PG refutam a estimativa: em 448 recomendações
-    com os DOIS números, **35-38% discordam no SINAL** quando o efeito real passa de 5% — o planner
-    prevê ganho onde o cronômetro mede perda (há um caso de `planner +2,6% × real -167,3%`). Um
-    número que erra a DIREÇÃO em mais de um terço dos casos não é um número fraco: não é um número.
-
-    Então a estimativa deixa de virar percentual no doc. Fica o aviso, que preserva a informação de
-    que houve recomendação de índice sem oferecer um valor que não se sustenta.
-    """
+    """Returns (best index, workload impact). Only reports a number when it was measured by
+    execution — a planner-only estimate is never silently substituted for a measured one."""
     if not recs:
         return "—", "—"
     medidos = [r for r in recs if r.get("measured_read_benefit_pct") is not None]
@@ -156,8 +138,8 @@ def index_cells(recs):
 
 
 def technique(runs):
-    """O que o FIND DECIDIU — nomes em negrito na `strategy`. Cai para `suggestions` no braço raw,
-    onde não há estratégia externalizada (1 agente)."""
+    """What the FIND decided — bolded names in `strategy`. Falls back to `suggestions` in the
+    raw arm, where there is no externalized strategy (1 agent)."""
     c = Counter()
     for r in runs:
         found = re.findall(r"\*\*(.+?)\*\*", r.get("strategy") or "")
@@ -170,9 +152,7 @@ def technique(runs):
 
 
 def infer_ms(runs):
-    """Tempo TOTAL de LLM por run (mediana), com a parte do writer destacada. ⚠️ Os docs ANTIGOS
-    reportavam só `total_inference_ms`, que soma apenas os componentes LOCAIS — e o writer é ~46% do
-    relógio. O número daqui é maior porque está mais COMPLETO, não porque o sistema ficou lento."""
+    """Total LLM time per run (median), with the writer's share highlighted."""
     tot, wr = [], []
     for r in runs:
         m = r.get("metrics") or {}
@@ -193,20 +173,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("store")
     ap.add_argument("--out")
-    # LEITURA DE PAINEL (25/08). A mesma célula serve a duas leituras: a ESCADA da manchete lê todos
-    # os runs (n=5), o PAINEL cross-model lê os N primeiros por query, para casar a régua com as
-    # células que estão a n=3. Cronológico e não aleatório: os N primeiros são exatamente os que já
-    # existiam antes de um topup, então completar uma célula NÃO muda a leitura do painel.
     ap.add_argument("--first-n", type=int, default=None,
                     help="use only the first N REAL runs per query (panel reading)")
-    # FILTRO DE REGIME (25/08). Alguns stores guardam MAIS DE UMA célula: `tpcds_mysql` tem o braço
-    # plan-ON (`+nohw`) e o `noplan` no mesmo diretório, e `p1_llama_raw` tem 63 runs `noplan` mais
-    # UM plan-ON. Ler sem filtrar mistura regimes — comparação inválida pela regra de setup.
     ap.add_argument("--model-contains", default=None,
                     help="only runs whose `model` field contains this string (e.g. noplan)")
-    # ⚠️ EXCLUSÃO É NECESSÁRIA porque os rótulos de regime são PREFIXOS uns dos outros:
-    # `+nohw` é substring de `+nohw+noplan`, então `--model-contains +nohw` casa os DOIS braços.
-    # Para isolar o plan-ON: `--model-contains +nohw --model-excludes noplan`.
     ap.add_argument("--model-excludes", default=None,
                     help="drop runs whose `model` contains this string")
     a = ap.parse_args()
@@ -219,10 +189,6 @@ def main():
             r = json.load(open(p))
         except Exception:
             continue
-        # ⚠️ DO NOT filter on `writer` here. In RAW cells there is no writer by construction (one
-        # model does everything), so dropping writer-less records silently empties the whole cell —
-        # the exact mistake that made me report p1_deepseek_raw as an 18-query cell on 18/08.
-        # The real "the pipeline never ran" marker is the absence of an outcome.
         if not r.get("outcome"):
             continue
         if a.model_excludes and a.model_excludes in (r.get("model") or ""):
@@ -235,17 +201,10 @@ def main():
     if not per:
         sys.exit(f"no runs in .cache/suggestions_{a.store}")
 
-    # ⚠️ RUN REAL × TIMEOUT DE BASELINE (corrigido 25/08). O cabeçalho contava TODO registro com
-    # `outcome` como run — inclusive os `timeout`, em que o cliente desistiu e o pipeline nunca
-    # rodou. `p1_qwen_raw` saía com "89 runs" tendo 62; `p1_deepseek_raw` saía como 21 queries
-    # completas tendo TRÊS sem dado nenhum. Regra idêntica à do `_done_counts` (run_matrix.py),
-    # que é quem o `--resume` obedece.
     def _is_real(r):
         return not (r.get("outcome") == "timeout" and not r.get("writer"))
 
     if a.first_n:
-        # mantém em ordem cronológica até juntar N runs REAIS; os timeouts do caminho ficam,
-        # porque fazem parte do que aquela tentativa custou
         for q, v in list(per.items()):
             kept, n_real = [], 0
             for r in sorted(v, key=lambda x: x.get("timestamp") or ""):
@@ -260,18 +219,12 @@ def main():
     n_to = sum(1 for v in per.values() for x in v if not _is_real(x))
 
     first = next(iter(per.values()))[0]
-    # ⛔ Do NOT read the writer from ONE record: if the first record of the first query is a baseline
-    # timeout it has no writer, and the whole cell gets labelled RAW (this bit both `luna` cells,
-    # which the paper calls aided-cloud). The label is the MOST FREQUENT writer among runs that have one.
     _ws = Counter(r["writer"] for v in per.values() for r in v if r.get("writer"))
     _arm = _ws.most_common(1)[0][0] if _ws else "RAW (one model does everything — no separate writer)"
     _bm = query_benchmarks()
     _b = Counter(_bm.get(h) for h in per if _bm.get(h))
     _bench = " + ".join(sorted(_b)) if _b else "?"
     _eng = Counter((x.get("db_type") or "?") for v in per.values() for x in v).most_common(1)[0][0]
-    # ⚠️ `arm` no store vale só "raw" ou "aided" — NÃO distingue aided-LOCAL de aided-CLOUD, e essa
-    # é justamente a diferença entre o L4 (writer local, tese leve/local) e o C1 (writer de nuvem).
-    # Em 26/08 a usuária leu "C1 fechado" como "aided-local pronto". O selo passa a carregar o WRITER.
     _armv = Counter((x.get("arm") or "?") for v in per.values() for x in v).most_common(1)[0][0]
     _wr = Counter((x.get("writer") or "") for v in per.values() for x in v).most_common(1)[0][0]
     if _armv == "aided":
@@ -306,9 +259,6 @@ def main():
         _hdr += (f"\n\n> **PANEL READING: only the first {a.first_n} runs per query.** "
                  f"Do not compare the reach here with that of a cell read in full — more runs "
                  f"gives more chance of landing ≥1, and the bias is mechanical.")
-    # ⚠️ QUERY SEM DADO NENHUM (25/08). "21 queries" mente quando três delas só têm timeout: foi
-    # exatamente assim que `p1_deepseek_raw` ficou documentado como painel fechado tendo q63/q67/q85
-    # em zero. O contador de queries não pode ser o único número visível.
     _vazias = sorted(names.get(q, q) for q, v in per.items() if not any(_is_real(x) for x in v))
     _curtas = sorted(names.get(q, q) for q, v in per.items()
                      if 0 < sum(1 for x in v if _is_real(x)) < (a.first_n or 3))
@@ -324,9 +274,6 @@ def main():
         _hdr += (f"\n\n> **Below target:** {', '.join(_curtas)}.")
     out += [_hdr, ""]
 
-    # ⚠️ TABELA CANÔNICA — o mesmo formato dos docs de experimento (`full_pipeline_*.md`), pedido
-    # pela usuária em 23/08: "quero uma tabelona com índice, reescrita... está muito texto e pouco
-    # dado". Colunas: desfecho por run · melhoria · inferência LLM · técnica do FIND · índice.
     ABBR = {"rewrite_correct": "L", "no_gain": "ng", "mechanics_failed": "mf", "timeout": "to",
             "unverified": "un", "equivalence_failed_semantic": "eq", "equivalence_failed_structural": "eqs"}
     idx = load_index(a.store, names)
@@ -394,31 +341,15 @@ def main():
 
     txt = "\n".join(out)
     if a.out:
-        # ⚠️ PRESERVAR A NARRATIVA HUMANA (correção 20/08). O cabeçalho manda escrever a prosa ACIMA
-        # da linha de aviso, mas a primeira versão sobrescrevia o arquivo inteiro — toda regeneração
-        # apagaria a conclusão e as ameaças à validade, que é justamente a parte que não se recupera.
-        # Agora tudo o que estiver antes do marcador é mantido; só as tabelas são refeitas.
         MARK = "<!-- GENERATED BELOW — do not edit; regenerate with scripts/gen_cell_doc.py -->"
         prefixo = ""
         if os.path.exists(a.out):
             antigo = open(a.out).read()
             if MARK in antigo:
                 prefixo = antigo.split(MARK)[0]
-        # ⛔⛔ NUNCA concatenar narrativa à mão — este bloco JÁ preserva o texto humano.
-        #
-        #   Em 07-08/09 eu ignorei isto e montei a concatenação por fora, duas vezes, com dois danos:
-        #     (a) `open(p,"w").write(narr + open(p).read())` — o modo "w" TRUNCA antes do read, então
-        #         o read voltou VAZIO e 4 docs perderam a tabela inteira;
-        #     (b) a correção às pressas concatenou a narrativa sobre um arquivo que já a continha —
-        #         6 docs ficaram com a narrativa DUPLICADA.
-        #   ⇒ A forma correta é uma só: `gen_cell_doc.py <store> --out <arquivo>`. O prefixo humano
-        #     (tudo acima do MARK) é lido e reescrito automaticamente.
         conteudo = prefixo + MARK + "\n\n" + txt
         open(a.out, "w").write(conteudo)
 
-        # ⛔ AUTOVERIFICAÇÃO (08/09) — o doc não sai daqui quebrado.
-        #    Os dois danos acima passaram despercebidos porque nada conferia o arquivo depois de
-        #    escrito; foram achados dias depois, por desconfiança da usuária sobre um número.
         _h1 = [l for l in conteudo.split("\n") if l.startswith("# ") and not l.startswith("# Cell")]
         _probs = []
         if len(_h1) > 1:

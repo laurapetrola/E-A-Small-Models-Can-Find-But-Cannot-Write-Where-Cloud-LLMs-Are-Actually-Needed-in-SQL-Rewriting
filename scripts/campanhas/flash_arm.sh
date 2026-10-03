@@ -1,18 +1,8 @@
 #!/usr/bin/env bash
 # Writer ablation — FLASH arm, canonical configuration, TPC-DS/PostgreSQL anchor quadrant.
-#
 # Pairs against the PRO arm (.cache/suggestions_system_pro_tpcds_pg) to decide the canonical
 # cloud writer: same FIND, same rules, same plan, same masking — only CLOUD_CODER_MODEL changes.
-#
-# Canonical configuration under test:
-#   FIND  = qwen3:8b LOCAL, reasoning OFF, execution plan ON, validated rules ON
-#   WRITE = cloud writer with MASKED payload (id_str) + schema-linking
-#   GATE  = S=1 (full-scale execution + SF1 adjudication), n=5 per query
-#   STRATEGY_CACHE=off so the 5 runs stay independent (the cache has its own measurement)
-#
 # Resumable: --resume counts saved records per query, so a reboot costs at most one run.
-# Versioned in the repo (not /tmp) after two reboots wiped the scratchpad — and because the
-# EDBT CFP requires an artifact section: these chains document HOW each cell was produced.
 set -u
 cd "/home/laurapetrola/projects/Athena-2.0" || exit 1
 PY=.venv/bin/python
@@ -29,7 +19,6 @@ restart_server(){
   log "  server did not come up"; return 1
 }
 
-# Environment health: containers + both databases reachable (a reboot took them down twice).
 health(){
   docker start tpcds tpcds-pg-sf1 >/dev/null 2>&1
   for i in $(seq 1 30); do
@@ -80,9 +69,4 @@ log "running 21 workload queries x5 (resuming)..."
 restart_server && $PY scripts/run_matrix.py --runs 5 --resume --dirs curated heldout non-curated >>"$LOG" 2>&1
 log "###### FLASH ARM DONE (exit $?) ###### — next: compare against the PRO arm and decide the canonical writer."
 
-# Leave .env on the default writer so an interrupted session never starts a cell on the wrong one.
-# ⛔ O default era `deepseek-v4-pro` ATÉ 09/09/2026. Trocado para flash: o pro foi aposentado em
-#    14/09/2026 e passou a devolver Flash com o NOME pro — deixar o .env apontado para ele faria
-#    QUALQUER célula seguinte nascer mislabelada. O `setenv.py` agora recusa pro (exit 7), então
-#    esta linha abortaria o script no fim se não fosse corrigida.
 $SE CLOUD_CODER_MODEL=deepseek-v4-flash | tee -a "$LOG"

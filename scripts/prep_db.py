@@ -1,15 +1,15 @@
 #!/usr/bin/env python
-"""DB-switch tooling — prepara e VALIDA a troca de banco (evita a falha SILENCIOSA do ANALYZE).
+"""DB-switch tooling — prepares and validates a database switch (avoids ANALYZE's silent failure).
 
-O erro que isto previne (custou 1 dia uma vez): ao apontar DB_URI/VERIFY_DB_URI novos SEM rodar ANALYZE,
-o planner fica flat → FIND degrada + original trava no S=1 → 0 land em TUDO, e parece "modelo ruim"
-quando é só estatística. Fluxo seguro:
+Pointing DB_URI/VERIFY_DB_URI at a new database without running ANALYZE leaves the planner flat,
+degrading FIND and stalling the original at S=1 — zero lands everywhere, looking like a bad model
+when it is only missing statistics. Safe flow:
 
-  1. `python scripts/prep_db.py --show tpcds-mysql`   → imprime o bloco .env do alvo (cole no .env)
-  2. (edite .env, REINICIE o servidor)
-  3. `python scripts/prep_db.py`                      → ANALYZE main+verify + CANÁRIO (stats presentes?)
+  1. `python scripts/prep_db.py --show tpcds-mysql`   → prints the target's .env block (paste into .env)
+  2. (edit .env, RESTART the server)
+  3. `python scripts/prep_db.py`                      → ANALYZE main+verify + CANARY (stats present?)
 
-O canário confirma, ANTES de rodar a campanha, que as stats existem (senão PARA e avisa).
+The canary confirms, before running the campaign, that the stats exist (otherwise it stops and warns).
 """
 import os
 import sys
@@ -21,7 +21,6 @@ from sqlalchemy import create_engine, text
 
 load_dotenv()
 
-# Presets (portas do .env.example). VERIFY vazio = sem instância de verificação (IMDb).
 PRESETS = {
     "tpcds-pg":    ("postgresql://postgres:mysecretpassword@localhost:5435/tpcds",
                     "postgresql://postgres:mysecretpassword@localhost:5437/tpcds", "postgres"),
@@ -34,23 +33,24 @@ PRESETS = {
 
 def show(target: str) -> None:
     if target not in PRESETS:
-        sys.exit(f"alvo desconhecido '{target}'. opções: {', '.join(PRESETS)}")
+        sys.exit(f"unknown target '{target}'. options: {', '.join(PRESETS)}")
     uri, verify, dbtype = PRESETS[target]
     bench = "tpcds" if "tpcds" in target else "imdb"
-    print(f"# --- bloco .env para {target} (cole no .env e REINICIE o servidor) ---")
+    print(f"# --- .env block for {target} (paste into .env and RESTART the server) ---")
     print(f"DB_TYPE={dbtype}")
     print(f"DB_URI={uri}")
-    print(f"VERIFY_DB_URI={verify}" + ("" if verify else "   # (sem verify neste alvo)"))
+    print(f"VERIFY_DB_URI={verify}" + ("" if verify else "   # (no verify for this target)"))
     print(f"SUGGESTION_STORE_DIR=.cache/suggestions_{target.replace('-', '_')}")
     print(f"INDEX_SUGGESTION_STORE_DIR=.cache/index_suggestions_{target.replace('-', '_')}")
-    print(f"# depois: python scripts/analyze_dbs.py  (ou este script sem args) — {bench}")
+    print(f"# then: python scripts/analyze_dbs.py  (or this script with no args) — {bench}")
 
 
 def _canary(label: str, uri: str | None) -> bool:
-    """Após o ANALYZE, as stats do planner existem? PG: linhas em pg_stats (schema do usuário). MySQL:
-    table_rows populado na maior tabela. Retorna True se OK. Vazio (sem verify) = pula (não falha)."""
+    """After ANALYZE, do the planner's stats exist? PG: rows in pg_stats (user schema). MySQL:
+    table_rows populated on the largest table. Returns True if OK; empty (no verify) skips rather
+    than failing."""
     if not uri:
-        print(f"  {label}: (não setado — pulado)")
+        print(f"  {label}: (not set — skipped)")
         return True
     try:
         engine = create_engine(uri)
@@ -61,7 +61,7 @@ def _canary(label: str, uri: str | None) -> bool:
                     "SELECT table_name, table_rows FROM information_schema.tables "
                     "WHERE table_schema = DATABASE() ORDER BY table_rows DESC LIMIT 1")).fetchone()
                 ok = bool(row and (row[1] or 0) > 0)
-                detail = f"maior tabela {row[0]}={row[1]} linhas" if row else "sem tabelas"
+                detail = f"largest table {row[0]}={row[1]} rows" if row else "no tables"
             else:
                 n = conn.execute(text(
                     "SELECT count(*) FROM pg_stats WHERE schemaname NOT IN "
@@ -70,12 +70,12 @@ def _canary(label: str, uri: str | None) -> bool:
                     "SELECT relname, reltuples::bigint FROM pg_class WHERE relkind='r' "
                     "ORDER BY reltuples DESC LIMIT 1")).fetchone()
                 ok = (n or 0) > 0 and bool(mx and (mx[1] or 0) > 0)
-                detail = f"{n} colunas com stats · maior tabela {mx[0]}={mx[1]} linhas" if mx else f"{n} stats"
-        mark = "✅ stats OK" if ok else "❌ FLAT (stats ausentes — NÃO rode a campanha!)"
+                detail = f"{n} columns with stats · largest table {mx[0]}={mx[1]} rows" if mx else f"{n} stats"
+        mark = "✅ stats OK" if ok else "❌ FLAT (stats missing — DO NOT run the campaign!)"
         print(f"  {label}: {mark} — {detail}  ({uri.split('@')[-1]})")
         return ok
     except Exception as e:
-        print(f"  {label}: ERRO — {str(e)[:120]}")
+        print(f"  {label}: ERROR — {str(e)[:120]}")
         return False
 
 
@@ -84,18 +84,18 @@ def main():
         show(sys.argv[2] if len(sys.argv) > 2 else "")
         return
     from scripts.analyze_dbs import analyze
-    print(f"DB atual: DB_TYPE={os.getenv('DB_TYPE')} · {(os.getenv('DB_URI') or '?').split('@')[-1]}")
+    print(f"Current DB: DB_TYPE={os.getenv('DB_TYPE')} · {(os.getenv('DB_URI') or '?').split('@')[-1]}")
     print("\n1) ANALYZE:")
     analyze("primary (DB_URI)", os.getenv("DB_URI"))
     analyze("verify  (VERIFY_DB_URI)", os.getenv("VERIFY_DB_URI"))
-    print("\n2) CANÁRIO (stats presentes?):")
+    print("\n2) CANARY (stats present?):")
     ok_main = _canary("primary", os.getenv("DB_URI"))
     ok_verify = _canary("verify ", os.getenv("VERIFY_DB_URI"))
     print()
     if ok_main and ok_verify:
-        print("✅ PRONTO — stats OK no main e verify. Pode rodar a campanha.")
+        print("✅ READY — stats OK on main and verify. You can run the campaign.")
     else:
-        print("❌ PARE — stats ausentes. Rode ANALYZE / cheque o DB antes de qualquer run (falha silenciosa).")
+        print("❌ STOP — stats missing. Run ANALYZE / check the DB before any run (silent failure).")
         sys.exit(1)
 
 

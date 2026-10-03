@@ -50,27 +50,27 @@ for f in glob.glob('queries/*/*/*.json'):
 a, b = targets('normal'), targets('reverse')
 common = sorted(set(a) & set(b), key=lambda h: names.get(h, h))
 if not common:
-    print("  nenhuma query com os DOIS braços — a sonda ainda não fechou")
+    print("  no query with BOTH arms — the probe has not finished yet")
     raise SystemExit(0)
 
 iguais = 0
-print(f"  {'query':<7} {'normal':>7} {'reverse':>8} {'só normal':>11} {'só reverse':>12}  veredito")
+print(f"  {'query':<7} {'normal':>7} {'reverse':>8} {'only normal':>11} {'only reverse':>12}  verdict")
 for h in common:
     A, B = a[h], b[h]
     only_a, only_b = A - B, B - A
     same = not only_a and not only_b
     iguais += same
-    v = "✅ idênticos" if same else "⚠️ DIVERGEM"
+    v = "✅ identical" if same else "⚠️ DIVERGE"
     print(f"  {names.get(h, h[:7]):<7} {len(A):>7} {len(B):>8} {len(only_a):>11} {len(only_b):>12}  {v}")
     if not same:
         for t, c in sorted(only_a):
-            print(f"          só na ordem NORMAL : {t}.{c}")
+            print(f"          only in NORMAL order : {t}.{c}")
         for t, c in sorted(only_b):
-            print(f"          só na ordem REVERSA: {t}.{c}")
+            print(f"          only in REVERSE order: {t}.{c}")
 
-print(f"\n  {iguais}/{len(common)} queries com recomendação IDÊNTICA sob as duas ordens")
+print(f"\n  {iguais}/{len(common)} queries with IDENTICAL recommendation under both orders")
 if iguais == len(common):
-    print("  ⇒ VEREDITO: sem viés posicional detectável. A ameaça do LLM4IA fica DESCARTADA, com medição.")
+    print("  ⇒ VERDICT: no detectable positional bias. The LLM4IA threat is DISCHARGED, with measurement.")
 else:
-    print(f"  ⇒ VEREDITO: viés posicional em {len(common)-iguais} de {len(common)}. "
-          "Declarar na §5.4 COM esta magnitude — e considerar ampliar para as 21 queries.")
+    print(f"  ⇒ VERDICT: positional bias in {len(common)-iguais} of {len(common)}. "
+          "State it in §5.4 WITH this magnitude — and consider expanding to the 21 queries.")

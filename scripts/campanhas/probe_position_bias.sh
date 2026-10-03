@@ -1,41 +1,23 @@
 #!/usr/bin/env bash
-# SONDA DE VIÉS POSICIONAL — o schema do prompt de índice muda a recomendação?
+# POSITION-BIAS PROBE — does the order of tables in the index prompt's schema block change the
+# recommendation?
 #
 #   usage:  bash scripts/campanhas/probe_position_bias.sh
 #
-# A PERGUNTA
-#   O LLM4IA (CIKM '25) demonstra que o GPT-4o "places higher attention on the beginning and ending
-#   parts of the workload, ignoring relevant information in the middle" — e escolhe o índice ERRADO
-#   por causa disso. O nosso prompt de índice entrega um bloco de schema e pede que o modelo escolha
-#   colunas dele: é exatamente essa configuração.
+# Prior work (LLM4IA, CIKM'25) shows GPT-4o over-attends to the beginning/end of a schema listing
+# and under-attends to the middle, picking the wrong index as a result. Our index prompt hands the
+# model a schema block and asks it to choose columns from it — the same setup. The index axis is the
+# negative control for the FIND/WRITE thesis, so if it is positionally biased that fragility
+# contaminates the central argument.
 #
-#   Se o nosso advisor for posicionalmente enviesado, parte do que reportamos como limite de FIND é
-#   artefato de ORDENAÇÃO — e o eixo de índice é o CONTROLE NEGATIVO da tese FIND/WRITE, então a
-#   fragilidade contamina o argumento central.
-#
-# O DESENHO — muda UMA coisa
-#   Mesmas queries, mesmo modelo, mesma configuração. Só `SCHEMA_ORDER=reverse`, que inverte a ordem
-#   das tabelas no bloco de schema e não toca em mais nada.
-#
-# LEITURA
-#   mesmas colunas recomendadas  -> CAPACIDADE (o viés não opera aqui) -> declarar como DESCARTADO
-#   colunas diferentes           -> VIÉS POSICIONAL -> declarar com magnitude MEDIDA
-#
-# POR QUE 5 QUERIES E NÃO 21
-#   A sonda é binária. Se o viés aparecer em 5, ele existe e a §5.4 passa a ter número. Se não
-#   aparecer em 5, 21 não mudariam a conclusão. Ampliar só se aparecer.
-#
-# ⚠️ ONDE O VIÉS **NÃO** MORDE (já argumentado, não re-litigar)
-#   · Na reescrita do PostgreSQL, `c=0` em todos os modelos — a classe "não alcançou a técnica" é
-#     VAZIA. Não há falha de FIND para o viés explicar.
-#   · Ele NÃO pode explicar a inversão PG × MySQL: o schema do TPC-DS é o MESMO nos dois engines, e um
-#     artefato de posição agiria igual em ambos.
-#
-# CUSTO: local, `qwen`, GRÁTIS. 5 queries × 3 runs × 2 ordens = 30 runs (~4 h de janela de pico).
+# DESIGN: same queries/model/config; only SCHEMA_ORDER=reverse changes (reverses table order in the
+# schema block). Same recommended columns -> no bias here (capability). Different columns -> measured
+# positional bias. 5 queries, not 21: the probe is binary — if the bias shows up in 5 it exists; if
+# not, 21 would not change the conclusion.
 set -u
 cd "/home/laurapetrola/projects/Athena-2.0" || exit 1
 
-QUERIES="q1 q9 q18 q27 q67"     # mistura: 2 que landam sempre, 3 do grupo que estoura orçamento
+QUERIES="q1 q9 q18 q27 q67"
 RUNS=3
 PY=.venv/bin/python
 SE="$PY scripts/campanhas/setenv.py"
@@ -44,7 +26,7 @@ mkdir -p logs/campanhas; : > "$LOG"
 log(){ echo "[$(date +%d/%m\ %H:%M:%S)] $*" | tee -a "$LOG"; }
 
 if ps -eo args --no-headers | grep -q "[r]un_matrix.py"; then
-  log "ABORT: outra célula está rodando. Um servidor, um .env."; exit 1
+  log "ABORT: another cell is running. One server, one .env."; exit 1
 fi
 
 restart_server(){
@@ -52,19 +34,19 @@ restart_server(){
   sleep 3
   nohup $PY -m uvicorn src.main:app --port 8000 >>"$LOG.server" 2>&1 &
   for i in $(seq 1 60); do ss -ltn 2>/dev/null | grep -q ':8000' && { log "  server UP"; sleep 2; return 0; }; sleep 1; done
-  log "  server não subiu"; return 1
+  log "  server did not come up"; return 1
 }
 
 docker start tpcds tpcds-pg-sf1 >/dev/null 2>&1
 for i in $(seq 1 30); do
-  (exec 3<>/dev/tcp/127.0.0.1/5435) 2>/dev/null && (exec 4<>/dev/tcp/127.0.0.1/5437) 2>/dev/null && { exec 3>&- 4>&-; log "  bancos UP"; break; }
+  (exec 3<>/dev/tcp/127.0.0.1/5435) 2>/dev/null && (exec 4<>/dev/tcp/127.0.0.1/5437) 2>/dev/null && { exec 3>&- 4>&-; log "  databases UP"; break; }
   sleep 3
 done
 PW=$(docker inspect tpcds --format '{{range .Config.Env}}{{println .}}{{end}}' | grep '^POSTGRES_PASSWORD=' | cut -d= -f2)
 
-run_arm(){       # $1 = normal|reverse
+run_arm(){
   local order="$1" store=".cache/suggestions_posbias_$1"
-  log "###### braço ${order} ######"
+  log "###### arm ${order} ######"
   $SE MODEL_FAMILY=qwen-reasoning REASONING=on TWO_AGENT_MODE=off RUN_ARM=raw \
      FIND_BACKEND=local APPLY_HEURISTICS=off PLAN_HINTS=off HW_HINTS=off MASKING=off \
      SCHEMA_LINKING=off DISABLE_SEMANTIC_CACHE=on STRATEGY_CACHE=off LEARNED_RULES_FILE= \
@@ -77,11 +59,11 @@ run_arm(){       # $1 = normal|reverse
   restart_server || return 1
   $PY scripts/run_matrix.py --runs "$RUNS" --resume --dirs curated heldout non-curated \
       --only $QUERIES >>"$LOG" 2>&1
-  log "  braço ${order} exit=$?"
+  log "  arm ${order} exit=$?"
 }
 
-log "###### SONDA DE VIÉS POSICIONAL — ${QUERIES} · n=${RUNS} · 2 ordens ######"
+log "###### POSITION-BIAS PROBE — ${QUERIES} · n=${RUNS} · 2 orders ######"
 run_arm normal
 run_arm reverse
-log "###### SONDA COMPLETA — comparar com scripts/compare_position_bias.py ######"
+log "###### PROBE COMPLETE — compare with scripts/compare_position_bias.py ######"
 touch .cache/.probe_posbias.DONE

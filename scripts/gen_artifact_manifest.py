@@ -1,20 +1,15 @@
 #!/usr/bin/env python3
-"""MANIFESTO DO ARTEFATO — uma linha por store, dizendo o que é e se entra no paper.
+"""ARTIFACT MANIFEST - one line per store, stating what it is and whether it goes into the paper.
 
-⛔ POR QUE EXISTE. O CFP do EDBT 2027 exige a seção `Artifacts` na trilha EA&B. Auditado em 20/09:
-   há **3.249 registros** em stores que NÃO aparecem em nenhum doc de célula — quase o dobro do que
-   o paper descreve. Publicar o `.cache/` sem explicá-los levanta a pior pergunta possível:
-   *"o que mais vocês mediram e não contaram?"*.
+The CFP for EDBT 2027's EA&B track requires an `Artifacts` section. This manifest accounts for
+every store the artifact ships, including the ones outside the paper's cells, so that what was
+left out is a declared criterion rather than an open question. Nothing is deleted - the project
+rule is move and declare, never delete.
 
-⭐ O manifesto transforma isso em força: mostra que sabemos exatamente o que temos, e que o que
-   ficou de fora ficou por CRITÉRIO DECLARADO. Nada é apagado — a regra do projeto é mover/declarar,
-   nunca deletar (lição do incidente de quarentena).
-
-Gerado dos stores. Regenerar depois de qualquer campanha.
+Generated from the stores. Regenerate after any campaign.
 """
 import glob, json, collections, re, statistics
 
-# ── classificação explícita. ⛔ Alvo por NOME, nunca por glob — a lição do incidente de quarentena.
 INVIABILIDADE = {
     "p1_deepseek_aided_local_imdb_raw":
         "`deepseek-r1` on JOB — **0 runs in 27 attempts**, median inference **15,397 s (4h17)**. "
@@ -31,7 +26,6 @@ ERA_ANTERIOR = {
     "p1_llama_aided_hint": "arm with **injected rules** (`+hint`) — outside the P1 regime",
     "p1_llama_aided_hint_fresh0803": "same, *fresh* batch — outside the P1 regime",
     "p1_qwen_aided_local_PROMPTv1_29ago": "**prompt v1**, superseded on 29/08 — would measure the prompt, not the variable",
-    # ── hand-classified on 20/09, the last two that were missing ──
     "control_monolithic_flash":
         "monolithic from the OLD era (`+schemalink+cloudfind`, **plan ON**) — this is not the paper's C3, which is "
         "`control_monolithic_flash_p1` (`+noplan`). **Goes in the artifact anyway**: §4.6 cites three "
@@ -46,8 +40,6 @@ FRAGMENTOS = {
 }
 
 
-# ⚠️ STORES MISTOS: o mesmo diretório guarda DUAS células. Contar sem filtrar infla o total do
-#    paper — foi o que deu 1.909 em vez de 1.847 na primeira versão deste manifesto.
 FILTRO = {"tpcds_mysql": "noplan"}
 
 

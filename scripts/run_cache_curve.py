@@ -1,19 +1,18 @@
 #!/usr/bin/env python
-"""#12 validated-strategy cache — ONLINE self-improvement curve (Paper 2 deliverable).
+"""#12 validated-strategy cache — online self-improvement curve.
 
-Processes an ORDERED workload one query at a time against the running pipeline (:8000). Because the
+Processes an ordered workload one query at a time against the running pipeline (:8000). Because the
 cache auto-persists every reliable land (STRATEGY_CACHE_PERSIST=on), each land makes a later query of
-the SAME shape a cache HIT — bypassing reasoning. This script traces the curve that PROVES the system
-self-feeds:  queries processed × (hit-rate ↑ · avg inference latency ↓ · cumulative lands).
+the same shape a cache hit, bypassing reasoning. Traces queries processed x (hit-rate, avg inference
+latency, cumulative lands) to show the system self-feeding.
 
-PREREQ (server reads .env at STARTUP → restart after setting):
-  STRATEGY_CACHE=on · STRATEGY_CACHE_PERSIST=on · TWO_AGENT_MODE=on · REASONING=on (so a bypass is a
-  visible latency win) · a reliable writer (WRITER_BACKEND=cloud) so lands actually happen.
+Prereq (server reads .env at startup, restart after setting): STRATEGY_CACHE=on,
+STRATEGY_CACHE_PERSIST=on, TWO_AGENT_MODE=on, REASONING=on, a reliable writer (WRITER_BACKEND=cloud).
 
 Usage:
   python scripts/run_cache_curve.py --reset-cache --queries q1 q30 q81 q69 q5 q38 --out documentation/experiments/cache_curve.md
-    - order matters: put a shape's FIRST lander early; its siblings later become hits.
-    - --reset-cache starts COLD (the honest curve: cold → warming). Omit to continue an existing cache.
+  Order matters: put a shape's first lander early so siblings later become hits. --reset-cache starts
+  cold; omit it to continue an existing cache.
 """
 import argparse
 import glob
@@ -23,11 +22,11 @@ import sys
 import time
 import urllib.request
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root → `import src`
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dotenv import load_dotenv
 
-load_dotenv()  # o header do doc lê os levers do .env (mesmo setup que o servidor) — senão sai "raw/local" default
+load_dotenv()
 
 URL = os.getenv("PIPELINE_URL", "http://localhost:8000/pipeline/input")
 
@@ -97,14 +96,13 @@ def _write_md(path: str, rows: list[dict], order: list[str]):
     land_rate = sum(1 for r in done if r["land"]) / n
     def _env(k, d=""):
         return os.getenv(k, d)
-    _arm = "aided/2-agentes" if _env("TWO_AGENT_MODE", "").lower() in ("on", "1", "true") else "raw"
-    _guided = "guiado(hint-B)" if _env("APPLY_HEURISTICS", "").lower() in ("on", "1", "true") else "unaided"
+    _arm = "aided/2-agent" if _env("TWO_AGENT_MODE", "").lower() in ("on", "1", "true") else "raw"
+    _guided = "guided(hint-B)" if _env("APPLY_HEURISTICS", "").lower() in ("on", "1", "true") else "unaided"
     _writer = _env("WRITER_BACKEND", "local")
     _reason = "on" if _env("REASONING", "").lower() in ("on", "1", "true") else "off"
     _plan = "off" if _env("PLAN_HINTS", "on").lower() in ("off", "0", "false") else "on"
-    setup = (f"arm: {_arm} · {_guided} · writer: {_writer} coder · reasoning: {_reason} · plano: {_plan} · "
+    setup = (f"arm: {_arm} · {_guided} · writer: {_writer} coder · reasoning: {_reason} · plan: {_plan} · "
              f"STRATEGY_CACHE: on · engine: PostgreSQL · TPC-DS")
-    # Data REAL do run (timestamps do store), não "gerado hoje" — staleness à primeira vista.
     try:
         from src.pipeline.discovery.suggestion_store import run_dates
         rd = run_dates(os.getenv("SUGGESTION_STORE_DIR"))
@@ -112,18 +110,18 @@ def _write_md(path: str, rows: list[dict], order: list[str]):
     except Exception:
         data = "?"
     lines = [
-        "# #12 Validated-strategy cache — curva de auto-melhoria online",
+        "# #12 Validated-strategy cache — online self-improvement curve",
         "",
-        f"> 📅 **Rodado em:** {data}",
+        f"> 📅 **Run on:** {data}",
         f"> **Setup:** `{setup}`",
         "",
-        f"> Workload processado EM SEQUÊNCIA (cada land alimenta o cache). Ordem: `{' '.join(order)}`.",
-        "> A curva prova a auto-alimentação: conforme os lands populam o cache, queries de MESMA forma viram",
-        "> HIT (pulam o reasoning) → hit-rate sobe e a latência média de inferência cai, sem perder land-rate.",
+        f"> Workload processed IN SEQUENCE (each land feeds the cache). Order: `{' '.join(order)}`.",
+        "> The curve proves the self-feeding: as lands populate the cache, queries of the SAME shape become",
+        "> HITs (skip reasoning) → hit-rate rises and average inference latency falls, without losing land-rate.",
         "",
-        f"**Resumo:** {n} queries · hit-rate final **{hit_rate:.0%}** · land-rate **{land_rate:.0%}**.",
+        f"**Summary:** {n} queries · final hit-rate **{hit_rate:.0%}** · land-rate **{land_rate:.0%}**.",
         "",
-        "| # | query | cache hit | landou | inferência (ms) | ganho % | hit-rate acum. | lands acum. | inferência média acum. (ms) |",
+        "| # | query | cache hit | landed | inference (ms) | gain % | cum. hit-rate | cum. lands | cum. avg inference (ms) |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
@@ -136,11 +134,11 @@ def _write_md(path: str, rows: list[dict], order: list[str]):
             )
     lines += [
         "",
-        "## Leitura",
-        "- **hit-rate acum. ↑** = o cache está aprendendo (formas já vistas pulam o reasoning).",
-        "- **inferência média acum. ↓** = a eficiência ganha (o bypass é reasoning-zero).",
-        "- **lands acum.** deve seguir subindo (o land-rate NÃO cai — a validação S=1 continua gateando cada hit).",
-        "- ⚠️ held-out: rode com `STRATEGY_CACHE_PERSIST=off` num set B após popular no set A → mede transferência a queries NOVAS.",
+        "## Reading",
+        "- **cum. hit-rate ↑** = the cache is learning (shapes already seen skip reasoning).",
+        "- **cum. avg inference ↓** = the efficiency gained (the bypass is reasoning-zero).",
+        "- **cum. lands** should keep rising (land-rate does NOT drop — S=1 validation still gates every hit).",
+        "- ⚠️ held-out: run with `STRATEGY_CACHE_PERSIST=off` on a set B after populating set A → measures transfer to NEW queries.",
     ]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:

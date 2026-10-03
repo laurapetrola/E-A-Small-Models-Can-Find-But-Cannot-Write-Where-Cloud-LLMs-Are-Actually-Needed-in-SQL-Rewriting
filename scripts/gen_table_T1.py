@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""T1 — A MATRIZ DO QUE FOI MEDIDO. Gerada DIRETO DOS STORES.
+"""T1 - the matrix of what was measured, generated directly from the stores.
 
-⛔ Nenhum número é digitado. Regenerar depois de qualquer run nova.
-⭐ É a tabela OBRIGATÓRIA do paper: é nela que o `n` de cada célula fica DECLARADO. Depois de três
-   conclusões erradas por `n` cruzado nesta campanha (o "r1 é o melhor", o eixo do schema e o
-   `llama` +1), ela é o que protege todas as outras tabelas.
+No number is typed by hand; regenerate after any new run. This is the paper's mandatory table:
+it declares each cell's `n`, which is what protects every other table from cross-`n` comparisons.
 
-Saída: Markdown (para o skeleton) e LaTeX (para o paper).
+Output: Markdown (for the skeleton) and the source for the paper's LaTeX table.
 """
 import glob, json, collections, re, statistics, sys
 
-# rótulos legíveis; a ordem aqui é a ordem da tabela no paper
 ROTULO = {
     "p1_qwen_aided_local_raw":                ("L0c", "raw", "TPC-DS", "PG", "qwen", "—"),
     "p1_deepseek_raw":                        ("L0",  "raw", "TPC-DS", "PG", "deepseek-r1", "—"),
@@ -20,9 +17,6 @@ ROTULO = {
     "tpcds_mysql":                            ("M2b", "raw", "TPC-DS", "MySQL", "qwen", "—"),
     "p1_qwen_aided_local_imdb_raw":           ("I1",  "raw", "IMDb", "PG", "qwen", "—"),
     "p1_qwen_aided_local_imdb_mysql_raw":     ("I2",  "raw", "IMDb", "MySQL", "qwen", "—"),
-    # 23/09: the SECOND finder to complete the Join Order Benchmark. It closes the workload with
-    # ZERO baseline timeouts and lands nothing — separating VIABILITY from EFFICACY, which the
-    # paper had been treating as one thing.
     "p1_mistral_aided_local_imdb_raw":        ("I3",  "raw", "IMDb", "PG", "mistral", "—"),
     "p1_qwen_aided_local":                    ("L4",  "aided-local", "TPC-DS", "PG", "qwen", "qwen2.5-coder"),
     "p1_qwen_aided_local_schemalink":         ("SL1", "aided-local", "TPC-DS", "PG", "qwen", "qwen2.5-coder"),
@@ -35,8 +29,6 @@ ROTULO = {
     "p1cloud_qwen_flash":                     ("C1",  "aided-cloud", "TPC-DS", "PG", "qwen", "flash"),
     "p1cloud_mistral_flash":                  ("P1-1b","aided-cloud","TPC-DS", "PG", "mistral", "flash"),
     "p1cloud_mistral_gpt56luna":              ("P1-1b-L","aided-cloud","TPC-DS","PG", "mistral", "gpt-5.6-luna"),
-    # 22-23/09: SAME provider and SAME model as the line above; only reasoning effort changes.
-    # ⭐ This is the pair that ISOLATES reasoning (P1-1b-L confounds provider+reasoning+temperature).
     "p1cloud_mistral_gpt56luna_effhigh":      ("P1-1b-H","aided-cloud","TPC-DS","PG", "mistral", "gpt-5.6-luna (high)"),
     "p1cloud_llama_flash":                    ("P1-1a","aided-cloud","TPC-DS", "PG", "llama", "flash"),
     "p1cloud_deepseek_flash":                 ("P1-1c","aided-cloud","TPC-DS", "PG", "deepseek-r1", "flash"),
@@ -46,7 +38,7 @@ ROTULO = {
     "p1cloud_ceiling_flash":                  ("C2",  "ceiling", "TPC-DS", "PG", "flash", "flash"),
     "control_monolithic_flash_p1":            ("C3",  "monolithic", "TPC-DS", "PG", "flash", "— (1 agent)"),
 }
-FILTRO = {"tpcds_mysql": "noplan"}   # store misto: só o regime do P1
+FILTRO = {"tpcds_mysql": "noplan"}
 
 
 def medir(store):
@@ -98,12 +90,8 @@ def main():
 
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# T2 · T3 · T4 · T6 — as tabelas complementares. Mesma disciplina: nada digitado.
-# ─────────────────────────────────────────────────────────────────────────────
-
 def _cel(store, cap=None, filtro=None):
-    """Devolve (alcance, queries, runs, consistentes, Counter(desfechos), Counter(causas))."""
+    """Returns (reach, queries, runs, consistent, Counter(outcomes), Counter(causes))."""
     per = collections.defaultdict(list); causas = collections.Counter()
     for f in sorted(glob.glob(f".cache/suggestions_{store}/*.json")):
         try:
@@ -120,8 +108,6 @@ def _cel(store, cap=None, filtro=None):
         per[r.get("query_hash")].append(o)
         if o == "mechanics_failed":
             t = " | ".join(str(e) for e in (r.get("errors") or [])).lower()
-            # the duplicate comes FIRST: the record usually also carries the previous attempt's
-            # error, and classifying by that text would assign the wrong cause.
             if "duplicate_attempt" in t:
                 causas["repeated rejected rewrite"] += 1
             elif re.search(r"3024|maximum statement execution|statement timeout|canceling statement", t):

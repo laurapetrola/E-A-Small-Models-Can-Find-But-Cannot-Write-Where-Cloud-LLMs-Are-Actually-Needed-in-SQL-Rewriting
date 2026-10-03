@@ -1,22 +1,7 @@
 #!/usr/bin/env bash
-# FILA DA NUVEM — o que restou da cobertura cross-model (09/09, depois do reboot).
-#
-#   POR QUE UMA CADEIA NOVA E NÃO A `fila_nuvem_cobertura.sh`. Aquela começa no P1-1b, que já
-#   FECHOU (exit 0 em 08/09 17:46). Relançá-la faria o `p1_cloud.sh` rodar o CANÁRIO do P1-1b antes
-#   de descobrir que não há o que fazer — e o canário é uma run PAGA (~US$ 0,13). Esta cadeia entra
-#   direto no que falta.
-#
-#   ORDEM:
-#     1. P1-1c · deepseek-r1 acha · flash escreve — 10/63 runs. Faltam ~53.
-#     2. P1-1a · llama acha · flash escreve      — 22/63 runs. Faltam ~41.
-#
-#   ⛔ SALDO. Em 09/09 07:35 o saldo é US$ 3,32 e a medição real é **US$ 0,127/run** (P1-1b). Isto dá
-#      ~18 runs até o piso de US$ 1,00 — ou seja, esta cadeia VAI PARAR NO MEIO do P1-1c por saldo,
-#      não por erro. É esperado e está declarado: `exit 9` = recarregar e relançar.
-#      ⭐ Regra da usuária: "se o saldo apertar, o que fica de fora é COBERTURA, nunca MANCHETE" —
-#      as duas células aqui SÃO cobertura, então parar no meio delas é o comportamento certo.
-#
-#   ⏰ O `offpeak.sh` segura o gasto até a janela barata (01:00-03:00 e 07:00-22:00).
+# CLOUD QUEUE — remaining cross-model coverage cells: P1-1c (deepseek-r1 FIND) then P1-1a (llama
+# FIND), both WRITE=flash. Stopping mid-chain on low balance (exit 9) is expected and fine, since
+# both cells here are coverage, not headline. offpeak.sh holds spending to the cheap window.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 LOG=logs/campanhas/fila_nuvem_1c_1a.log
@@ -30,9 +15,9 @@ _saldo(){
     | .venv/bin/python -c "import sys,json;print(json.load(sys.stdin)['balance_infos'][0]['total_balance'])" 2>/dev/null
 }
 _check_saldo(){
-  local s; s=$(_saldo); log "   saldo: US\$ ${s:-?}"
+  local s; s=$(_saldo); log "   balance: US\$ ${s:-?}"
   if [ -n "${s:-}" ] && [ "$(echo "$s < 1.00" | bc -l 2>/dev/null)" = "1" ]; then
-    log "⛔ SALDO ABAIXO DE US\$ 1,00 — parando ANTES de gastar. Recarregue e relance."; exit 9
+    log "⛔ BALANCE BELOW US\$ 1.00 — stopping BEFORE spending. Top up and relaunch."; exit 9
   fi
 }
 _ocupada(){
@@ -43,20 +28,20 @@ _ocupada(){
   return 1
 }
 
-log "###### FILA DA NUVEM — P1-1c e P1-1a (resto da cobertura) ######"
+log "###### CLOUD QUEUE — P1-1c and P1-1a (remaining coverage) ######"
 while _ocupada; do sleep 300; done
 
 _check_saldo
-log "1/2 P1-1c — deepseek-r1 acha · flash escreve (10/63 · faltam ~53)"
+log "1/2 P1-1c — deepseek-r1 FINDs · flash WRITEs (10/63 · ~53 remaining)"
 bash "$O" bash "$P" deepseek deepseek-v4-flash 3
 _RC=$?
-log "   P1-1c exit=$_RC · saldo: US\$ $(_saldo)"
+log "   P1-1c exit=$_RC · balance: US\$ $(_saldo)"
 if [ "$_RC" -ne 0 ]; then
-  log "###### ⛔ P1-1c parou (rc=$_RC) — NÃO seguindo para o P1-1a ######"; exit "$_RC"
+  log "###### ⛔ P1-1c stopped (rc=$_RC) — NOT continuing to P1-1a ######"; exit "$_RC"
 fi
 
 _check_saldo
-log "2/2 P1-1a — llama acha · flash escreve (22/63 · faltam ~41)"
+log "2/2 P1-1a — llama FINDs · flash WRITEs (22/63 · ~41 remaining)"
 bash "$O" bash "$P" llama deepseek-v4-flash 3
-log "   P1-1a exit=$? · saldo: US\$ $(_saldo)"
-log "###### COBERTURA DE NUVEM CONCLUÍDA ######"
+log "   P1-1a exit=$? · balance: US\$ $(_saldo)"
+log "###### CLOUD COVERAGE COMPLETE ######"

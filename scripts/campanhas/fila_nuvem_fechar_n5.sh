@@ -1,22 +1,7 @@
 #!/usr/bin/env bash
-# FILA DA NUVEM — FECHAR AS MANCHETES A n=5 ANTES DA COBERTURA (06/09 22:50).
-#
-#   POR QUE ISTO VEM NA FRENTE. Auditoria de 06/09 mostrou que **C1 e C2 NÃO estavam fechadas**:
-#   cada uma tem UMA query com 4 runs em vez de 5.
-#     · C1 → `q11` (4/5, +9 timeouts de baseline)
-#     · C2 → `q73` (4/5, +1 timeout)
-#   ⛔ Eu vinha reportando as duas como "fechadas". Elas são as células do par que isola a
-#      CAPACIDADE (alcance 13 → 17) — o achado central do eixo (ii) — e a régua de CONSISTÊNCIA
-#      (>=3 lands em 5) só existe a n=5. Com 4 runs a régua não se aplica ÀQUELA query, que é
-#      exatamente onde ela seria lida.
-#
-#   ⭐ CUSTO x VALOR: são **2 runs**, ~US$ 0,12. A cobertura (P1-1b/c) são 126 runs, ~US$ 8. Fechar
-#      duas manchetes por 12 centavos vem antes de cobertura por 8 dólares — é a regra da usuária
-#      ("o que fica de fora é COBERTURA, nunca MANCHETE") aplicada ao caso mais barato possível.
-#
-#   ⏰ Pode subir a qualquer hora: o `offpeak.sh` segura o GASTO até a janela barata.
-#   ⚠️ PENDÊNCIAS LOCAIS (não entram aqui, não custam dinheiro): `L0b` q81 (1 run) e
-#      `SL1` q85+q96 (4 runs). Ver `scripts/campanhas/fechar_pendencias_local.sh`.
+# Cloud queue: closes C1/C2 out to n=5 (one missing run each) before running coverage,
+# since a single query short of n=5 breaks the consistency rule exactly where it would
+# be read, and the fix costs only two cheap runs.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 LOG=logs/campanhas/fila_nuvem_fechar_n5.log
@@ -30,9 +15,9 @@ _saldo(){
     | .venv/bin/python -c "import sys,json;print(json.load(sys.stdin)['balance_infos'][0]['total_balance'])" 2>/dev/null
 }
 _check_saldo(){
-  local s; s=$(_saldo); log "   saldo: US\$ ${s:-?}"
+  local s; s=$(_saldo); log "   balance: US\$ ${s:-?}"
   if [ -n "${s:-}" ] && [ "$(echo "$s < 1.00" | bc -l 2>/dev/null)" = "1" ]; then
-    log "⛔ SALDO ABAIXO DE US\$ 1,00 — parando ANTES de gastar."; exit 9
+    log "⛔ BALANCE BELOW US\$ 1.00 — stopping BEFORE spending."; exit 9
   fi
 }
 _ocupada(){
@@ -43,31 +28,31 @@ _ocupada(){
   return 1
 }
 
-log "###### FECHAR C1 e C2 a n=5, depois a cobertura ######"
-log "aguardando a máquina (o offpeak segura o gasto até a janela barata)"
+log "###### CLOSING C1 and C2 to n=5, then coverage ######"
+log "waiting for the machine (offpeak holds the spend until the cheap window)"
 while _ocupada; do sleep 300; done
 
 _check_saldo
-log "1/4 ⭐ C1 · TPC-DS/PG — fechar a q11 (1 run, para chegar a 5)"
+log "1/4 ⭐ C1 · TPC-DS/PG — close out q11 (1 run, to reach 5)"
 ONLY="q11" bash "$O" bash "$P" qwen deepseek-v4-flash 5
-log "   C1 exit=$? · saldo: US\$ $(_saldo)"
+log "   C1 exit=$? · balance: US\$ $(_saldo)"
 
 _check_saldo
-log "2/4 ⭐ C2 · teto (flash acha) — fechar a q73 (1 run, para chegar a 5)"
+log "2/4 ⭐ C2 · ceiling (flash finds) — close out q73 (1 run, to reach 5)"
 ONLY="q73" bash "$O" bash "$P" cloud deepseek-v4-flash 5
-log "   C2 exit=$? · saldo: US\$ $(_saldo)"
+log "   C2 exit=$? · balance: US\$ $(_saldo)"
 
 _check_saldo
-log "3/4 P1-1b — mistral acha · flash escreve (COBERTURA · 54 runs)"
+log "3/4 P1-1b — mistral finds · flash writes (COVERAGE · 54 runs)"
 bash "$O" bash "$P" mistral deepseek-v4-flash 3
 _RC=$?
-log "   P1-1b exit=$_RC · saldo: US\$ $(_saldo)"
+log "   P1-1b exit=$_RC · balance: US\$ $(_saldo)"
 if [ "$_RC" -ne 0 ]; then
-  log "###### ⛔ P1-1b FALHOU (rc=$_RC) — PARANDO para investigar ######"; exit "$_RC"
+  log "###### ⛔ P1-1b FAILED (rc=$_RC) — STOPPING to investigate ######"; exit "$_RC"
 fi
 
 _check_saldo
-log "4/4 P1-1c — deepseek-r1 acha · flash escreve (COBERTURA · 63 runs)"
+log "4/4 P1-1c — deepseek-r1 finds · flash writes (COVERAGE · 63 runs)"
 bash "$O" bash "$P" deepseek deepseek-v4-flash 3
-log "   P1-1c exit=$? · saldo: US\$ $(_saldo)"
-log "###### CONCLUÍDA ######"
+log "   P1-1c exit=$? · balance: US\$ $(_saldo)"
+log "###### COMPLETE ######"

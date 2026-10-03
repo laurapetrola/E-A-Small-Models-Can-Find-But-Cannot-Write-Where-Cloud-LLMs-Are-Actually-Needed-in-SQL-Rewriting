@@ -1,76 +1,69 @@
 #!/usr/bin/env python3
-"""F1 — OS CINCO BRAÇOS. Diagrama conceitual (não lê store: não há número aqui).
+"""F1 - the five arms, drawn as a grid rather than a pipeline.
 
-⛔ POR QUE ESTE SCRIPT EXISTE, e não um desenho à mão. As F3/F4/F5 saem do matplotlib em
-   escala de cinza, 8,5 pt, traço preto. Uma figura desenhada em outra ferramenta não casa
-   com elas no papel impresso — e não se regenera. Aqui a F1 nasce no mesmo estilo.
+One row per arm, two columns (FIND, WRITE); fill color marks local vs. cloud. Matches the
+grayscale, hand-drawn-free style of F3/F4/F5, and uses the same arm and role names as the
+paper and Table 2, so the vocabulary is taught by the figure instead of assumed.
 
-⚠️ A LARGURA MANDA. O .tex põe a F1 em `\columnwidth` (~3,3 pol). Um layout em FILA (5 caixas
-   lado a lado) precisaria encolher 2,7x e o texto viraria 3 pt. Por isso: TRÊS FILEIRAS,
-   uma por camada, que é o que cabe numa coluna sem reduzir nada.
+Deliberately NOT drawn with arrows between the arms: they are five independent configurations
+over the same queries, not pipeline stages that feed into one another.
 
-⛔ NÃO é um diagrama de arquitetura do sistema. A §1 abre dizendo "we do not propose a new
-   optimizer". Isto desenha o ESPAÇO DE PROJETO medido, não um software que construímos.
+Width is fixed by \\columnwidth (~3.3 in); two box columns is what fits without shrinking the font.
 """
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+from matplotlib.patches import FancyBboxPatch
 
 OUT = "documentation/article/experimentation_article/figures"
-BW, BH = 1.06, 0.50          # caixa
-GUT    = 0.46                # goteira esquerda: rotulo da camada, fora das caixas
 
-#            x      y     titulo         subtitulo                  preenchimento
-CAIXAS = {
-    "R":  (1.12, 2.55, "raw",         "1 agent",                  "white"),
-    "AL": (2.70, 2.55, "aided-local", "2 agents",                 "white"),
-    "AC": (1.90, 1.50, "aided-cloud", "finds local, writes cloud", "0.88"),
-    "CE": (1.12, 0.45, "ceiling",     "2 agents",                 "0.74"),
-    "MO": (2.70, 0.45, "monolithic",  "1 agent",                  "0.74"),
-}
-CAMADAS = [(2.55, "LOCAL"), (1.50, "HYBRID"), (0.45, "CLOUD")]
-# ⛔ NADA de "+ cloud writer": sugere um TERCEIRO agente. São sempre dois — o que muda
-#    é QUEM ocupa cada papel. A legenda promete "each arrow swaps one component"; os
-#    rotulos tem de dizer troca, nao soma.
-SETAS = [("R","AL","split the writer"), ("AL","AC","writer to cloud"),
-         ("AC","CE","finder to cloud"),     ("CE","MO","merge roles")]
+LOCAL, CLOUD = "white", "0.72"
+X_FIND, X_WRITE, BW = 1.70, 2.60, 0.84
+X_SPAN = (X_FIND + X_WRITE) / 2
+BW_SPAN = (X_WRITE + BW / 2) - (X_FIND - BW / 2)
+BH, X_LAB = 0.36, 1.22
 
-fig, ax = plt.subplots(figsize=(3.32, 2.95))
-ax.set_xlim(0, 3.32); ax.set_ylim(0.05, 3.00); ax.axis("off")
+LINHAS = [
+    ("Raw",         2.00, None,                 ("one local model does both",  LOCAL)),
+    ("Aided-Local", 1.58, (("local", LOCAL), ("local", LOCAL)),  None),
+    ("Aided-Cloud", 1.16, (("local", LOCAL), ("cloud", CLOUD)),  None),
+    ("Ceiling",     0.74, (("cloud", CLOUD), ("cloud", CLOUD)),  None),
+    ("Monolithic",  0.32, None,                 ("one cloud model does both",  CLOUD)),
+]
 
-for y, nome in CAMADAS:                       # rotulo VERTICAL na goteira: nunca colide
-    ax.text(0.13, y, nome, fontsize=6.6, weight="bold", color="0.40",
-            rotation=90, ha="center", va="center")
-    ax.plot([0.30, 0.30], [y - 0.34, y + 0.34], color="0.72", lw=0.8, solid_capstyle="butt")
+fig, ax = plt.subplots(figsize=(3.32, 2.62))
+ax.set_xlim(-0.04, 3.10); ax.set_ylim(-0.10, 2.52); ax.axis("off")
 
-for x, y, t, sub, fc in CAIXAS.values():
-    ax.add_patch(FancyBboxPatch((x - BW/2, y - BH/2), BW, BH,
-                 boxstyle="round,pad=0.012,rounding_size=0.05",
-                 facecolor=fc, edgecolor="black", lw=1.1, zorder=2))
-    ax.text(x, y + 0.09, t, ha="center", va="center", fontsize=8.5, weight="bold", zorder=3)
-    ax.text(x, y - 0.12, sub, ha="center", va="center", fontsize=5.9, color="0.25", zorder=3)
 
-for a, b, rot in SETAS:
-    xa, ya = CAIXAS[a][0], CAIXAS[a][1]
-    xb, yb = CAIXAS[b][0], CAIXAS[b][1]
-    if abs(ya - yb) < 0.01:                                  # horizontal, dentro da camada
-        p0, p1 = (xa + BW/2, ya), (xb - BW/2, yb)
-        # ⚠️ na camada de baixo o rotulo vai ABAIXO da seta: acima ele colidia com o
-        #    "+ cloud finder" da diagonal que chega ali.
-        acima = ya > 1.0
-        ax.text((p0[0] + p1[0])/2, ya + (0.31 if acima else -0.31), rot,
-                ha="center", va="bottom" if acima else "top", fontsize=5.9)
-        rad = 0
-    else:                                                    # desce de camada
-        p0, p1 = (xa, ya - BH/2), (xb, yb + BH/2)
-        ax.text(max(xa, xb) + 0.18, (ya + yb)/2 + 0.10, rot, ha="left", va="center", fontsize=5.9)
-        rad = -0.22
-    ax.add_patch(FancyArrowPatch(p0, p1, arrowstyle="-|>", mutation_scale=8.5, lw=1.0,
-                 color="black", shrinkA=1, shrinkB=1,
-                 connectionstyle=f"arc3,rad={rad}", zorder=4))
+def caixa(x, y, w, t, fc, fs=7.0):
+    ax.add_patch(FancyBboxPatch((x - w / 2, y - BH / 2), w, BH,
+                 boxstyle="round,pad=0.010,rounding_size=0.04",
+                 facecolor=fc, edgecolor="black", lw=1.0, zorder=2))
+    ax.text(x, y, t, ha="center", va="center", fontsize=fs, zorder=3)
 
-fig.tight_layout(pad=0.12)
-fig.savefig(f"{OUT}/F1_concept.pdf")
-fig.savefig(f"{OUT}/F1_concept.png", dpi=220)
-print("  OK 3.32 x 2.95 in")
+
+for x, t in ((X_FIND, "FIND"), (X_WRITE, "WRITE")):
+    ax.text(x, 2.38, t, ha="center", va="center", fontsize=7.2, weight="bold")
+ax.text(X_LAB, 2.38, "arm", ha="right", va="center", fontsize=7.2,
+        weight="bold", style="italic", color="0.35")
+
+for nome, y, par, span in LINHAS:
+    ax.text(X_LAB, y, nome, ha="right", va="center", fontsize=7.5, weight="bold")
+    if span:
+        caixa(X_SPAN, y, BW_SPAN, span[0], span[1], fs=6.6)
+    else:
+        caixa(X_FIND,  y, BW, par[0][0], par[0][1])
+        caixa(X_WRITE, y, BW, par[1][0], par[1][1])
+
+for x, fc, t in ((X_LAB - 0.52, LOCAL, "local ($\\leq$8B, no marginal cost)"),
+                 (X_LAB + 0.92, CLOUD, "cloud (paid API)")):
+    ax.add_patch(FancyBboxPatch((x, -0.02), 0.13, 0.13,
+                 boxstyle="round,pad=0.004,rounding_size=0.02",
+                 facecolor=fc, edgecolor="black", lw=0.8))
+    ax.text(x + 0.18, 0.045, t, ha="left", va="center", fontsize=6.0, color="0.2")
+
+fig.tight_layout(pad=0.10)
+_kw = dict(bbox_inches="tight", pad_inches=0.02)
+fig.savefig(f"{OUT}/F1_concept.pdf", **_kw)
+fig.savefig(f"{OUT}/F1_concept.png", dpi=220, **_kw)
+print("  OK 3.32 x 2.62 in - grid, no arrows")

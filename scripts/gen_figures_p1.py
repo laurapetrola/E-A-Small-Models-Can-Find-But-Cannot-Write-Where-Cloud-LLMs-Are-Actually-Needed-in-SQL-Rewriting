@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Gera as figuras F3 e F4 do P1 DIRETO DOS STORES.
+"""Generates figures F3, F4, and F5 for P1, directly from the stores.
 
-⛔ NENHUM número é digitado à mão — todos saem de `.cache/suggestions_*`. Regenerar depois de
-   qualquer run nova. É a mesma regra dos docs de célula: o texto é humano, o número é gerado.
-
-⚠️ TRUNCAGEM: células com n diferentes são truncadas ao MESMO n antes de comparar (regra do
-   projeto: nunca comparar alcance entre n diferentes). O n usado vai no rótulo do eixo.
-⚠️ ESCALA DE CINZA: o EDBT é impresso. Marcadores e hachuras diferem, não só a cor.
+No number is typed by hand - everything comes from `.cache/suggestions_*`. Regenerate after any
+new run. Cells with different n are truncated to the same n before comparing; reach is never
+compared across different n. Grayscale throughout: markers and hatching carry the distinction,
+not color alone, since EDBT prints in black and white.
 """
 import glob, json, collections
 import matplotlib
@@ -17,7 +15,7 @@ OUT = "documentation/article/experimentation_article/figures"
 
 
 def alcance(store, cap=3, filtro=None):
-    """Queries com >=1 land, truncando cada query aos `cap` primeiros runs REAIS."""
+    """Queries with >=1 land, truncating each query to the first `cap` REAL runs."""
     d = collections.defaultdict(list)
     for f in sorted(glob.glob(f".cache/suggestions_{store}/*.json")):
         try:
@@ -28,7 +26,6 @@ def alcance(store, cap=3, filtro=None):
             continue
         w = r.get("writer")
         w = w.get("model") if isinstance(w, dict) else w
-        # ⛔ timeout de baseline NÃO é run — não entra em denominador nenhum
         if r.get("outcome") == "timeout" and not w:
             continue
         d[r.get("query_hash")].append(r.get("outcome"))
@@ -37,7 +34,7 @@ def alcance(store, cap=3, filtro=None):
 
 
 def f3():
-    """A LEI DO ESCRITOR: ganho × força do achador sozinho, por classe de escritor."""
+    """THE WRITER'S LAW: gain versus the finder's strength alone, by writer class."""
     modelos = [
         ("mistral", "p1_mistral_raw", "p1_mistral_aided_local", "p1cloud_mistral_flash"),
         ("llama", "p1_llama_raw", "p1_llama_aided_local", "p1cloud_llama_flash"),
@@ -73,7 +70,7 @@ def f3():
 
 
 def f4():
-    """OS QUATRO QUADRANTES: raw × aided-cloud, por benchmark e engine."""
+    """THE FOUR QUADRANTS: raw versus aided-cloud, by benchmark and engine."""
     quad = [
         ("TPC-DS\nPostgreSQL", ("p1_qwen_aided_local_raw", None), ("p1cloud_qwen_flash", None)),
         ("TPC-DS\nMySQL", ("tpcds_mysql", "noplan"), ("p1cloud_qwen_flash_mysql", None)),
@@ -84,7 +81,6 @@ def f4():
     for nome, (sr, fr), (sc, fc) in quad:
         a, qa = alcance(sr, 3, fr); b, qb = alcance(sc, 3, fc)
         rot.append(nome); praw.append(100 * a / qa); pnuv.append(100 * b / qb)
-        # ⚠️ o denominador MUDA entre quadrantes (o C4 tem 17 queries, não 21) — vai no rótulo
         den.append(f"{a}/{qa} → {b}/{qb}")
 
     x = range(len(rot)); w = 0.38
@@ -109,10 +105,9 @@ def f4():
 
 
 def f5():
-    """O MECANISMO DA C1: colapso da falha mecânica quando o escritor muda de local para nuvem.
+    """THE MECHANISM BEHIND C1: mechanical-failure collapse as the writer moves local to cloud.
 
-    ⭐ Esta é a figura da MANCHETE — a F3 mostra o RESULTADO (ganho de alcance), a F5 mostra o
-       PORQUÊ. Não é figura opcional.
+    This is the headline figure - F3 shows the RESULT (reach gain), F5 shows WHY. Not optional.
     """
     grupos = [
         ("aided-LOCAL\n(local writer)", [
@@ -137,12 +132,12 @@ def f5():
                 except Exception: continue
                 w = r.get("writer"); w = w.get("model") if isinstance(w, dict) else w
                 o = r.get("outcome")
-                if o == "timeout" and not w: continue   # ⛔ timeout de baseline não é run
+                if o == "timeout" and not w: continue
                 c[o] += 1; n += 1
             principais = [100 * c[k] / n for k, _, _, _ in ORDEM[:-1]]
-            principais.append(100 - sum(principais))   # ⚠️ fecha em 100%: timeout, unverified, eq_estrutural
+            principais.append(100 - sum(principais))
             rot.append(cnome); dados.append(principais)
-        rot.append(""); dados.append([0] * len(ORDEM))      # espaçador entre os grupos
+        rot.append(""); dados.append([0] * len(ORDEM))
     rot.pop(); dados.pop()
 
     fig, ax = plt.subplots(figsize=(7.4, 4.2))

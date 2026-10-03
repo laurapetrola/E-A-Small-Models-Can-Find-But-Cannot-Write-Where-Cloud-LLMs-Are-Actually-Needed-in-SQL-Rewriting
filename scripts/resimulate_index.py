@@ -1,12 +1,11 @@
-"""Re-derive the WORKLOAD-AWARE per-query breakdown for index recommendations ALREADY in the store.
+"""Re-derive the workload-aware per-query breakdown for index recommendations already in the store.
 
-WHY: the index simulation is deterministic (hypopg/EXPLAIN cost on static data), so the per-query
-workload impact ("index Y: q18 +25%, q40 −10%") can be recomputed offline WITHOUT re-running the LLM
-pipeline. Records saved before the workload_per_query fix only kept the aggregate; this backfills the
-breakdown so "workload-aware" is DEMONSTRATED (each candidate measured across every workload query
-that touches its table, exposing the improve/regress trade-off). All EXPLAIN (cost) — never executes.
+The index simulation is deterministic (hypopg/EXPLAIN cost on static data), so the per-query
+workload impact ("index Y: q18 +25%, q40 -10%") can be recomputed offline without re-running the
+LLM pipeline. Each candidate is measured against every workload query that touches its table,
+exposing the improve/regress trade-off. All EXPLAIN (cost) — never executes.
 
-Run (same env the server uses — DB_TYPE/DB_URI/WORKLOAD_REGISTRY_PATH):
+Run with the same env the server uses (DB_TYPE/DB_URI/WORKLOAD_REGISTRY_PATH):
     python scripts/resimulate_index.py            # print report
     python scripts/resimulate_index.py --md OUT   # also write a markdown table to OUT
 """
@@ -22,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.pipeline.backends import get_backend
 from src.pipeline.nodes.index_simulation_validator import _workload_for_table
 
-STORE_SUGG = os.getenv("SUGGESTION_STORE_DIR", ".cache/suggestions")  # raw=default; aided seta a env
+STORE_SUGG = os.getenv("SUGGESTION_STORE_DIR", ".cache/suggestions")
 STORE_INDEX = os.getenv("INDEX_SUGGESTION_STORE_DIR", ".cache/index_suggestions")
 
 
@@ -57,10 +56,8 @@ def main() -> None:
     backend = get_backend()
     h2sql = _hash_to_sql()
 
-    # Dedupe candidates by (query, table, column, type) — the same index recommended across runs
-    # only needs simulating once.
     seen: set = set()
-    candidates: list[tuple] = []  # (qname, raw_sql, spec)
+    candidates: list[tuple] = []
     for f in glob.glob(f"{STORE_INDEX}/*.json"):
         try:
             d = json.load(open(f))
@@ -86,7 +83,7 @@ def main() -> None:
             workload = _workload_for_table(spec["target"], raw)
             rep = backend.simulate_index(spec, raw, workload=workload)
         except Exception as e:
-            print(f"  ! {qn} {spec['target']}.{spec['property']}: erro {str(e)[:60]}")
+            print(f"  ! {qn} {spec['target']}.{spec['property']}: error {str(e)[:60]}")
             continue
         wi = rep.get("workload_impact") or {}
         def _stem(s: str) -> str:
@@ -101,18 +98,18 @@ def main() -> None:
             "per_query": per,
         })
         per_s = ", ".join(f"{s}:{b:+.1f}%" for s, b in sorted(per, key=lambda x: -(x[1] or 0)))
-        print(f"{qn:5} | {rows[-1]['index']:55} | alvo {rep.get('estimated_read_benefit_pct')}% "
+        print(f"{qn:5} | {rows[-1]['index']:55} | target {rep.get('estimated_read_benefit_pct')}% "
               f"| workload +{wi.get('queries_improved')}/−{wi.get('queries_regressed')} | {per_s}")
 
     if args.md:
         with open(args.md, "w") as f:
-            f.write("| query | índice | benefício alvo | workload (improve/regress) | per-query |\n")
+            f.write("| query | index | target benefit | workload (improve/regress) | per-query |\n")
             f.write("|---|---|---|---|---|\n")
             for r in rows:
                 per_s = ", ".join(f"`{s}` {b:+.1f}%" for s, b in sorted(r["per_query"], key=lambda x: -(x[1] or 0)))
                 f.write(f"| {r['query']} | `{r['index']}` | {r['target_benefit_pct']}% "
                         f"| +{r['workload_improved']} / −{r['workload_regressed']} | {per_s or '—'} |\n")
-        print(f"\n→ markdown escrito em {args.md}")
+        print(f"\n→ markdown written to {args.md}")
 
 
 if __name__ == "__main__":

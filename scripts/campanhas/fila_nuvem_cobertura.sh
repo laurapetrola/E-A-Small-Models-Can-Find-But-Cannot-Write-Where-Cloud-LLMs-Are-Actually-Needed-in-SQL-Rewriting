@@ -1,22 +1,9 @@
 #!/usr/bin/env bash
-# FILA DA NUVEM — A COBERTURA (06/09 22:20).
+# CLOUD QUEUE — cross-model COVERAGE cells (P1-1b mistral, P1-1c deepseek-r1), run once all cloud
+# headline cells are closed. offpeak.sh holds spending to the cheap window.
 #
-#   TODAS AS MANCHETES DE NUVEM ESTÃO FECHADAS:
-#     C1 (TPC-DS/PG) · C2 (teto) · C3 (monolítico) · C4 (TPC-DS/MySQL) · R1 (IMDb/PG) · I-MY (IMDb/MySQL)
-#     ⭐ A matriz `dataset × engine` está COMPLETA — ver o skeleton §4.
-#   O que resta é COBERTURA cross-model: dar o escritor de nuvem aos outros modelos do painel.
-#
-#   ORDEM: 1. P1-1b (mistral acha) · 2. P1-1c (deepseek-r1 acha)
-#     ⚠️ O P1-1a (llama) já tem 22 runs de 63 e está FORA desta cadeia de propósito: ele foi
-#        interrompido em 04/09 e seria retomado pelo `--resume`, mas priorizar as duas células com
-#        ZERO/POUCO dado rende mais cobertura por dólar. Reavaliar quando estas fecharem.
-#
-#   ⏰ JANELA: esta cadeia pode ser lançada a QUALQUER hora — o `offpeak.sh` a segura até a janela
-#      BARATA (01:00-03:00 e 07:00-22:00). Nada é gasto no pico. Pedido da usuária: "religar só no
-#      horário seguro".
-#
-#   ⛔ E ela AGE sobre o código de saída, não só o registra — foi o defeito que deixou o C4
-#      incompleto atrás de uma célula de cobertura em 06/09.
+# Acts on each leg's exit code and stops the chain on failure instead of only logging it, since a
+# coverage leg must never run silently past a cell that needs investigation.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 LOG=logs/campanhas/fila_nuvem_cobertura.log
@@ -29,12 +16,10 @@ _saldo(){
   curl -s --max-time 20 https://api.deepseek.com/user/balance -H "Authorization: Bearer $k" \
     | .venv/bin/python -c "import sys,json;print(json.load(sys.stdin)['balance_infos'][0]['total_balance'])" 2>/dev/null
 }
-# ⛔ piso US$ 1,00 — um timeout custa US$ 0,60 (medido 02/09); piso menor estoura no meio da célula,
-#    e o erro 402 grava `mechanics_failed` UNIFORME que PARECE limite do modelo.
 _check_saldo(){
-  local s; s=$(_saldo); log "   saldo: US\$ ${s:-?}"
+  local s; s=$(_saldo); log "   balance: US\$ ${s:-?}"
   if [ -n "${s:-}" ] && [ "$(echo "$s < 1.00" | bc -l 2>/dev/null)" = "1" ]; then
-    log "⛔ SALDO ABAIXO DE US\$ 1,00 — parando ANTES de gastar. Recarregue e relance."; exit 9
+    log "⛔ BALANCE BELOW US\$1.00 — stopping BEFORE spending. Top up and relaunch."; exit 9
   fi
 }
 _ocupada(){
@@ -45,25 +30,25 @@ _ocupada(){
   return 1
 }
 
-log "###### FILA DA NUVEM — COBERTURA cross-model ######"
-log "aguardando a máquina (o offpeak segura o gasto até a janela barata)"
+log "###### CLOUD QUEUE — cross-model COVERAGE ######"
+log "waiting for the machine (offpeak holds spending until the cheap window)"
 while _ocupada; do sleep 300; done
-log "máquina livre — assumindo"
+log "machine free — proceeding"
 
 _check_saldo
-log "1/2 P1-1b — mistral acha · flash escreve (COBERTURA · 63 runs)"
+log "1/2 P1-1b — mistral finds · flash writes (COVERAGE · 63 runs)"
 bash "$O" bash "$P" mistral deepseek-v4-flash 3
 _RC=$?
-log "   P1-1b exit=$_RC · saldo: US\$ $(_saldo)"
+log "   P1-1b exit=$_RC · balance: US\$ $(_saldo)"
 if [ "$_RC" -ne 0 ]; then
-  log "###### ⛔ P1-1b FALHOU (rc=$_RC) — PARANDO para investigar ######"
-  log "   conferir .cache/matrix_failures.log e os contêineres antes de relançar"
+  log "###### ⛔ P1-1b FAILED (rc=$_RC) — STOPPING to investigate ######"
+  log "   check .cache/matrix_failures.log and the containers before relaunching"
   exit "$_RC"
 fi
 
 _check_saldo
-log "2/2 P1-1c — deepseek-r1 acha · flash escreve (COBERTURA · 63 runs)"
+log "2/2 P1-1c — deepseek-r1 finds · flash writes (COVERAGE · 63 runs)"
 bash "$O" bash "$P" deepseek deepseek-v4-flash 3
-log "   P1-1c exit=$? · saldo: US\$ $(_saldo)"
+log "   P1-1c exit=$? · balance: US\$ $(_saldo)"
 
-log "###### COBERTURA CONCLUÍDA — máquina livre para o LOCAL ######"
+log "###### COVERAGE DONE — machine free for LOCAL ######"

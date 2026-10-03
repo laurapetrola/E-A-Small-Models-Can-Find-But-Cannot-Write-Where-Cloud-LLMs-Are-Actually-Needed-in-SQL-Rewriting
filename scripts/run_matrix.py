@@ -1,28 +1,16 @@
 #!/usr/bin/env python3
 """Characterization-matrix runner (the thing that replaces ~1000 manual curls).
 
-You set MODEL_FAMILY + DB_TYPE/DB_URI (+ DISABLE_SEMANTIC_CACHE=on, APPLY_HEURISTICS) in .env, restart
+Set MODEL_FAMILY + DB_TYPE/DB_URI (+ DISABLE_SEMANTIC_CACHE=on, APPLY_HEURISTICS) in .env, restart
 the server, then run this for that config. It walks the query corpus and sends each query to /pipeline
-N times; the server saves every run to .cache/suggestions (the matrix data). Then characterization_table.py
-reads the store. Repeat per config (model × engine), swapping .env + restarting between.
+N times; the server saves every run to .cache/suggestions. Repeat per config (model x engine), swapping
+.env + restarting between. A failing query is logged to .cache/matrix_failures.log and skipped, never
+halting the matrix; --preflight runs EXPLAIN only (no LLM) to find engine-dialect breakage first.
 
-RESILIENT: a query that errors (HTTP/timeout, or the pipeline reports failure) is LOGGED and SKIPPED —
-the matrix NEVER stops. Failures → .cache/matrix_failures.log. Fix the broken (dialect) queries and
-re-run ONLY them with --only.
-
---preflight: BEFORE the expensive matrix, just EXPLAIN each query on the engine (no LLM, seconds) to
-find which break on THIS engine (rollup/||/interval dialect issues) — fix those first.
-
-Usage:
-  python scripts/run_matrix.py --preflight                 # fast: which queries break on this engine?
-  python scripts/run_matrix.py --runs 3                    # full matrix for the current .env config
-  python scripts/run_matrix.py --runs 3 --only q5 q40      # re-run just these (after fixing dialect)
-  python scripts/run_matrix.py --dirs curated heldout      # subset of categories
-  python scripts/run_matrix.py --runs 3 --resume           # skip queries already at 3 runs (this model+engine+arm); retry the rest
-
-NOTE: the SERVER decides which model/engine runs (its env). The runner's MODEL_FAMILY/DB config only
-label output and drive --resume's match — so run this in the SAME env the server uses, or --resume
-mis-counts. db_type comes from get_db_type() (same source the server tags the store with).
+--resume relies on `_done_counts` matching the server's own (model, db_type, apply_mode) labeling, and
+`RUN_ATTEMPT_FACTOR` bounds retries on queries whose original never finishes (see cell-doc tooling,
+which treats both as ground truth). The process exits 2 only when zero runs were measured AND there
+were real failures, so an orchestrating chain never mistakes an empty cell for a completed one.
 """
 import argparse
 import glob
@@ -42,13 +30,12 @@ FAIL_LOG = ".cache/matrix_failures.log"
 
 
 def _run_stream(sql, timeout):
-    """POST to /pipeline/stream (SSE) and print each node event LIVE; return the final result dict.
-    Used by --stream so you can watch schema_analyst → architect → executor in real time."""
+    """POST to /pipeline/stream (SSE) and print each node event live; return the final result dict."""
     body = json.dumps({"sql": sql}).encode()
     req = urllib.request.Request(STREAM_URL, data=body, headers={"Content-Type": "application/json"})
     result = None
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        for raw in r:                                   # iterate the stream line by line
+        for raw in r:
             line = raw.decode("utf-8", "replace").strip()
             if not line.startswith("data:"):
                 continue
@@ -67,10 +54,9 @@ def _run_stream(sql, timeout):
 
 
 def _benchmark_subdir(benchmark):
-    """TPC-DS and JOB live in SEPARATE databases — only run the queries that match the connected DB_URI.
-    Auto-detect: an 'imdb' DB_URI means JOB; otherwise TPC-DS. Override with --benchmark."""
+    """TPC-DS and JOB live in separate databases; only run queries matching the connected DB_URI."""
     if benchmark == "both":
-        return None  # no filter (only valid if both schemas are in one DB — they are not, by default)
+        return None
     if benchmark in ("tpcds", "job"):
         return benchmark.upper().replace("TPCDS", "TPCDS")
     uri = (os.getenv("DB_URI") or "").lower()
@@ -95,7 +81,7 @@ def _stem(f):
 
 
 def preflight(files):
-    """EXPLAIN each ORIGINAL query on the current engine — no LLM. Catches dialect breakage fast."""
+    """Runs EXPLAIN on each original query against the current engine (no LLM); catches dialect breakage fast."""
     from src.pipeline.backends import get_backend
     backend = get_backend()
     engine = os.getenv("DB_TYPE", "?")
@@ -117,10 +103,10 @@ def preflight(files):
 
 
 def _done_counts(model, apply_mode_now):
-    """For --resume: count completed runs per query_hash already in the store for THIS
-    (model, engine, arm). A run is 'done' only once the server SAVED it (it carries a
-    suggestion/outcome), so HTTP/timeout failures (never saved) are correctly NOT counted →
-    they get retried. db_type uses the SAME source the server tags with (get_db_type)."""
+    """For --resume: count completed runs per query_hash already in the store for this
+    (model, engine, arm). A run counts as done only once the server saved it (it carries a
+    suggestion/outcome); HTTP/timeout failures (never saved) are correctly not counted, so they
+    get retried. db_type uses the same source the server tags with (get_db_type)."""
     from src.pipeline.discovery.suggestion_store import load_all
     try:
         from src.pipeline.backends import get_db_type
@@ -132,25 +118,11 @@ def _done_counts(model, apply_mode_now):
     for r in load_all():
         if r.get("model") != model or (r.get("db_type") or None) != eng:
             continue
-        if bool(r.get("apply_mode", False)) != apply_mode_now:  # unaided vs guided counted separately
+        if bool(r.get("apply_mode", False)) != apply_mode_now:
             continue
         h = r.get("query_hash")
         if not h:
             continue
-        # ⚠️ NAME IS MISLEADING, kept for schema compatibility (clarified 2026-08-24). These records
-        # are written by the `except` branch below when the CLIENT's HTTP request exceeds `--timeout`
-        # (2400s by default). Measured durations sit between 2177s and 2400s — i.e. they are the
-        # client giving up after ~40 minutes, NOT evidence that the ORIGINAL query failed to finish.
-        # The original may well have run fine; what did not finish is the whole pipeline run.
-        #   Reporting them as "the original did not finish" sent me down the wrong path repeatedly on
-        # 24/08. The real cause was found to be the index-validation measurement running FOUR
-        # unbounded EXPLAIN ANALYZE per candidate (see `_timed_explain_analyze_on_conn`, now bounded).
-        # A run without a writer is still not a measured run of the pipeline — it carries no strategy,
-        # no rewrite and no outcome to count.
-        # It used to be counted here, which let a restart consider a query complete on fewer real
-        # runs than --runs asked for: an audit of the claim cells found 3 such queries (6_fresh0804
-        # q3505b74f at 3/5; masking_ab_qwen_planon q42c4d064 at 1/3 and q5346a55b at 2/3). All three
-        # were non-lands, so the effect was only ever to UNDER-count — but it silently weakens n.
         if r.get("outcome") == "timeout" and not r.get("writer"):
             baseline_timeouts[h] = baseline_timeouts.get(h, 0) + 1
             continue
@@ -163,9 +135,6 @@ def _done_counts(model, apply_mode_now):
 
 
 def matrix(files, runs, timeout, resume=False, stream=False):
-    # The resume-match label MUST equal what the SERVER saves — the server applies the reasoning suffix
-    # (+think/+nothink) and +richfb via _model_label. Using raw MODEL_FAMILY here mis-matched: a REASONING=on
-    # run counted against the OFF baseline ('qwen-reasoning') and skipped everything. Reuse the SAME function.
     from src.routers.input_router import _model_label
     model = _model_label() or os.getenv("MODEL_FAMILY", "?")
     engine = os.getenv("DB_TYPE", "?")
@@ -175,10 +144,7 @@ def matrix(files, runs, timeout, resume=False, stream=False):
               "(cache_hit skips the model). Set it + restart the server before measuring.")
     from src.pipeline.nodes.corrector import two_agent_mode, writer_label
     writer_tag = f" writer={writer_label()}" if two_agent_mode() else ""
-    run_arm = os.getenv("RUN_ARM", "raw")  # raw × aided (o que o STORE grava em 'arm') — eixo DIFERENTE de heuristics
-    # MASKING is applied SERVER-SIDE (corrector, cloud leg) and is NOT in _model_label → surface it in the
-    # header so a masked A/B is never mistaken for a plain cloud run. NOTE: this reads the CLIENT env; the
-    # SERVER is the source of truth (restart it after toggling MASKING). Confirm via the corrector log line.
+    run_arm = os.getenv("RUN_ARM", "raw")
     from src.pipeline.masking import masking_enabled, mask_scope
     mask_tag = f" · MASKING={mask_scope()}" if (masking_enabled() and writer_label().startswith("cloud")) else ""
     print(f"== MATRIX | model={model} engine={engine} run_arm={run_arm} · heuristics={arm}{writer_tag}{mask_tag} | {len(files)} queries × {runs} runs"
@@ -187,19 +153,6 @@ def matrix(files, runs, timeout, resume=False, stream=False):
     done, timed_out = _done_counts(model, arm == "guided") if resume else ({}, {})
     ok = fail = skipped = capped = 0
 
-    # ATTEMPT CEILING (2026-08-24). A query whose ORIGINAL does not finish inside the gate budget
-    # produces a baseline timeout: no strategy, no rewrite, nothing to count. `--resume` correctly
-    # refuses to count it as a run — and then retries, forever. On the C1 cell that turned into a
-    # schedule sink: `q51` had burnt 8 real runs plus 7 timeouts against a target of 5, `q11` 3 real
-    # runs plus 9 timeouts, and one attempt on those heavy queries costs 30-40 minutes. Over one
-    # 3h44 window the cell produced 4 real runs and 4 timeouts — half the wall clock bought nothing.
-    #
-    # The ceiling bounds attempts (real runs + baseline timeouts) at RUN_ATTEMPT_FACTOR x --runs.
-    # It does NOT change any measurement: a query the engine cannot execute is a non-land either
-    # way, and re-learning that a fifth time costs 35 minutes and yields the same fact.
-    # ⚠️ It DOES lower the effective n for the queries it stops, so the cell doc must say which
-    #    queries were capped and at what n — a capped query must never be reported as if it had the
-    #    full n behind it.
     attempt_factor = float(os.getenv("RUN_ATTEMPT_FACTOR", "2"))
     attempt_budget = max(runs + 1, int(runs * attempt_factor))
     failures = []
@@ -227,7 +180,7 @@ def matrix(files, runs, timeout, resume=False, stream=False):
             t0 = time.time()
             try:
                 if stream:
-                    print(f"  {stem} run{i}: …")          # header; node events stream below it
+                    print(f"  {stem} run{i}: …")
                     res = _run_stream(sql, timeout)
                 else:
                     data = json.dumps({"sql": sql}).encode()
@@ -239,7 +192,7 @@ def matrix(files, runs, timeout, resume=False, stream=False):
                 em = (res.get("metrics") or {}).get("execution_time", {})
                 gain = em.get("improvement_pct") if em.get("improvement_pct") is not None else em.get("improvement_lower_bound_pct")
                 it = (res.get("metrics") or {}).get("reflection_iterations")
-                techs = res.get("discovered_techniques") or []   # the RULE(s) the model suggested this run
+                techs = res.get("discovered_techniques") or []
                 print(f"  {stem} run{i}: approved={appr} path={pp} gain={gain} iter={it} ({time.time()-t0:.0f}s)")
                 if techs:
                     print(f"      rule(s): {techs}")
@@ -248,16 +201,13 @@ def matrix(files, runs, timeout, resume=False, stream=False):
                 msg = str(e)[:200]
                 elapsed = time.time() - t0
                 print(f"  {stem} run{i}: FAILED → {msg} ({elapsed:.0f}s)")
-                # A TIMEOUT is a capability finding (the model produced nothing in bounded time), not just an
-                # HTTP error — record it in the store as class-c (outcome="timeout") so characterization_table
-                # counts it, instead of it vanishing into the failure log. Other errors stay log-only.
                 if "timed out" in msg.lower() or "timeout" in msg.lower():
                     try:
                         from src.pipeline.discovery.suggestion_store import save_run
                         from src.pipeline.backends import get_db_type
                         save_run(suggestions=[], improvement_pct=None, raw_sql=sql, model=model,
                                  outcome="timeout", db_type=get_db_type(),
-                                 rules_in_prompt=(["guided"] if arm == "guided" else None),  # keep apply_mode/arm correct
+                                 rules_in_prompt=(["guided"] if arm == "guided" else None),
                                  inference_ms=round(elapsed * 1000, 1))
                     except Exception:
                         pass
@@ -277,28 +227,8 @@ def matrix(files, runs, timeout, resume=False, stream=False):
         print(f"failures logged in {FAIL_LOG}. queries: {bad}")
         print(f"→ re-run only them after fixing: python scripts/run_matrix.py --runs {runs} --only {' '.join(bad)}")
 
-    # ⛔⛔ EXIT CODE (corrigido 28/08). `matrix()` não retornava nada, então o processo saía SEMPRE 0 —
-    # inclusive quando NENHUM run funcionou. Em 28/08 o C4 rodou com os containers de MySQL PARADOS:
-    # 63 runs deram `HTTP 500 (0s)`, o script registrou "DONE (exit 0)" e a cadeia de nuvem seguiu
-    # para o C3 como se a célula tivesse sido medida. Uma célula VAZIA ficou marcada como concluída.
-    #
-    # Regra: nada medido (ok == 0) com FALHAS REAIS é FALHA DURA. Falhas parciais continuam
-    # saindo 0 — são normais (timeout, não-equivalência) e o `--resume` as retoma.
-    #
-    # ⛔⛔ BUG #23 (13/09/2026) — `capped` FOI REMOVIDO desta condição. A regra antiga era
-    #    `if ok == 0 and (fail or capped)`, e ela não distinguia
-    #      "nada rodou porque QUEBROU"  de  "nada rodou porque ACABOU".
-    #    O L4 fechou em 13/09 com 20 queries em 5/5 (skipped) + a `q11` CAPADA pelo teto: zero runs
-    #    novos, zero falhas — a célula estava COMPLETA. A guarda leu o `capped` como falha, saiu 2,
-    #    e a cadeia gastou as 3 tentativas do `perna()` (~15 min) numa FALSA falha antes de seguir.
-    #    ⚠️ Pior que o tempo: a perna ficou registrada no log como "desistindo após 3 falhas reais",
-    #       o que faria qualquer auditoria futura acreditar que o L4 não fechou.
-    #
-    # ⭐ Uma query CAPADA é conclusão legítima — é o teto de tentativas funcionando como projetado.
-    #    O que ela exige é REPORTE com n reduzido (o doc da célula diz qual query e em que n), não
-    #    um código de erro. Só `fail` (run tentado que quebrou) justifica falha dura.
     if ok == 0 and fail:
-        print("⛔ NENHUM run foi medido e houve FALHAS — saindo com codigo 2 para a cadeia NAO tratar como concluida.")
+        print("⛔ NO run was measured and there were FAILURES — exiting with code 2 so the chain does NOT treat this as complete.")
         return 2
     return 0
 
