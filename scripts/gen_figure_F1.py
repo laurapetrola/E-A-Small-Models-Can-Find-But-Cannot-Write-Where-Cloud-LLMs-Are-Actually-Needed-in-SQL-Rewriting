@@ -6,7 +6,9 @@ grayscale, hand-drawn-free style of F3/F4/F5, and uses the same arm and role nam
 paper and Table 2, so the vocabulary is taught by the figure instead of assumed.
 
 Deliberately NOT drawn with arrows between the arms: they are five independent configurations
-over the same queries, not pipeline stages that feed into one another.
+over the same queries, not pipeline stages that feed into one another. The first version drew
+arrows (raw -> aided-local -> aided-cloud -> ceiling -> monolithic) and readers took them as a
+pipeline; this grid replaces it.
 
 Width is fixed by \\columnwidth (~3.3 in); two box columns is what fits without shrinking the font.
 """

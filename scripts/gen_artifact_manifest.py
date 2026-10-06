@@ -37,6 +37,9 @@ FRAGMENTOS = {
     "p1_mistral_aided_local_dscoder": "7 runs across 4 queries, abandoned on 25/08 — never became a cell",
     "probe_warmup": "warm-up probe, 1 run",
     "probe_hintparity_q69": "hint-parity probe, 6 runs",
+    # Single-run probe with gpt-5.4-mini, run before choosing luna as the second cloud provider.
+    # Not a cell (1 run, 1 query, no n): kept out of the T2 table and the totals. Declared, not deleted.
+    "p1cloud_mistral_gpt54mini": "probe: 1 run with gpt-5.4-mini, before choosing luna as the 2nd cloud provider — not a cell",
 }
 
 

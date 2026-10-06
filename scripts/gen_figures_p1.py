@@ -1,10 +1,13 @@
-#!/usr/bin/env python3
-"""Generates figures F3, F4, and F5 for P1, directly from the stores.
+"""Generates figures F3, F4 and F5 for P1, directly from the stores.
 
-No number is typed by hand - everything comes from `.cache/suggestions_*`. Regenerate after any
-new run. Cells with different n are truncated to the same n before comparing; reach is never
-compared across different n. Grayscale throughout: markers and hatching carry the distinction,
-not color alone, since EDBT prints in black and white.
+No number is typed by hand - everything comes from `.cache/suggestions_*`. Cells with different n
+are truncated to the same n before comparing, and reach is never compared across different n.
+Grayscale throughout: markers and hatching carry the distinction, not color alone, since EDBT prints
+in black and white. Titles are omitted on purpose (the caption carries the description, and the
+embedded title was clipped in the PDF).
+
+Outcome labels follow the paper's section 4.1 taxonomy. `no_gain` is one store outcome but two
+paper categories (regression and neutral); the split is data-backed.
 """
 import glob, json, collections
 import matplotlib
@@ -15,7 +18,7 @@ OUT = "documentation/article/experimentation_article/figures"
 
 
 def alcance(store, cap=3, filtro=None):
-    """Queries with >=1 land, truncating each query to the first `cap` REAL runs."""
+    """Queries com >=1 land, truncando cada query aos `cap` primeiros runs REAIS."""
     d = collections.defaultdict(list)
     for f in sorted(glob.glob(f".cache/suggestions_{store}/*.json")):
         try:
@@ -34,7 +37,7 @@ def alcance(store, cap=3, filtro=None):
 
 
 def f3():
-    """THE WRITER'S LAW: gain versus the finder's strength alone, by writer class."""
+    """A LEI DO ESCRITOR: ganho × força do achador sozinho, por classe de escritor."""
     modelos = [
         ("mistral", "p1_mistral_raw", "p1_mistral_aided_local", "p1cloud_mistral_flash"),
         ("llama", "p1_llama_raw", "p1_llama_aided_local", "p1cloud_llama_flash"),
@@ -59,18 +62,19 @@ def f3():
         ax.annotate(r, (x, y2), textcoords="offset points", xytext=(dx, -13), fontsize=8.5, ha=ha)
     ax.set_xlabel("reach of the model ALONE — raw arm (out of 21 queries)")
     ax.set_xlim(0.2, 7.9)
-    ax.set_ylabel("gain from swapping the WRITER\n(queries more, or fewer)")
+    ax.set_ylabel("gain from swapping the WRITER\n(queries gained, or lost)")
+    ax.set_ylim(min(loc) - 2.8, max(nuv) + 2.8)
     ax.legend(fontsize=8.5, loc="upper right", framealpha=1)
     ax.grid(axis="y", ls=":", lw=0.6, alpha=0.6)
     ax.set_xticks(sorted(set(xs)))
     fig.tight_layout()
     fig.savefig(f"{OUT}/F3_writer_law.pdf")
     fig.savefig(f"{OUT}/F3_writer_law.png", dpi=200)
-    print(f"  F3: x(raw)={xs} · cloud={nuv} · local={loc}")
+    print(f"  F3: x(raw)={xs} · nuvem={nuv} · local={loc}")
 
 
 def f4():
-    """THE FOUR QUADRANTS: raw versus aided-cloud, by benchmark and engine."""
+    """OS QUATRO QUADRANTES: raw × aided-cloud, por benchmark e engine."""
     quad = [
         ("TPC-DS\nPostgreSQL", ("p1_qwen_aided_local_raw", None), ("p1cloud_qwen_flash", None)),
         ("TPC-DS\nMySQL", ("tpcds_mysql", "noplan"), ("p1cloud_qwen_flash_mysql", None)),
@@ -101,13 +105,13 @@ def f4():
     fig.tight_layout()
     fig.savefig(f"{OUT}/F4_quadrants.pdf")
     fig.savefig(f"{OUT}/F4_quadrants.png", dpi=200)
-    print(f"  F4: raw={[f'{v:.0f}' for v in praw]} · cloud={[f'{v:.0f}' for v in pnuv]} · den={den}")
+    print(f"  F4: raw={[f'{v:.0f}' for v in praw]} · nuvem={[f'{v:.0f}' for v in pnuv]} · den={den}")
 
 
 def f5():
-    """THE MECHANISM BEHIND C1: mechanical-failure collapse as the writer moves local to cloud.
+    """The mechanism behind C1: mechanical-failure collapse when the writer moves from local to cloud.
 
-    This is the headline figure - F3 shows the RESULT (reach gain), F5 shows WHY. Not optional.
+    This is the headline figure: F3 shows the RESULT (reach gain), F5 shows WHY. Not optional.
     """
     grupos = [
         ("aided-LOCAL\n(local writer)", [
@@ -153,19 +157,21 @@ def f5():
                     fontsize=8.5, color="white", weight="bold")
     ax.set_xticks(range(len(rot)))
     ax.set_xticklabels(rot, rotation=40, ha="right", fontsize=8)
-    ax.set_ylabel("run outcome (%)")
+    ax.set_ylabel("run outcomes (%)")
     ax.set_ylim(0, 100)
-    leg = ax.legend(fontsize=8, ncol=3, loc="lower center", framealpha=1, bbox_to_anchor=(0.5, 1.01))
-    ax.annotate("", xy=(6.6, 50), xytext=(5.4, 50), arrowprops=dict(arrowstyle="->", lw=1.5))
-    ax.text(6.0, 52, "writer swap", ha="center", fontsize=8.5, style="italic")
+    _leg = ax.legend(fontsize=7.6, ncol=3, loc="lower center", framealpha=1,
+                     bbox_to_anchor=(0.5, 1.01), borderaxespad=0)
+    ax.annotate("", xy=(6.62, 50), xytext=(5.38, 50), arrowprops=dict(arrowstyle="->", lw=1.5))
+    ax.text(6.0, 53, "writer swap", ha="center", fontsize=8.5, style="italic")
     fig.tight_layout()
     fig.subplots_adjust(top=0.88)
-    fig.savefig(f"{OUT}/F5_mech_f_collapse.pdf", bbox_extra_artists=(leg,), bbox_inches="tight")
-    fig.savefig(f"{OUT}/F5_mech_f_collapse.png", dpi=200, bbox_extra_artists=(leg,), bbox_inches="tight")
+    _kw = dict(bbox_inches="tight", pad_inches=0.06, bbox_extra_artists=(_leg,))
+    fig.savefig(f"{OUT}/F5_mech_f_collapse.pdf", **_kw)
+    fig.savefig(f"{OUT}/F5_mech_f_collapse.png", dpi=200, **_kw)
     mf = [d[0] for d in dados if sum(d) > 0]
-    print(f"  F5: mech_f local={[f'{v:.0f}' for v in mf[:6]]} · cloud={[f'{v:.0f}' for v in mf[6:]]}")
+    print(f"  F5: mech_f local={[f'{v:.0f}' for v in mf[:6]]} · nuvem={[f'{v:.0f}' for v in mf[6:]]}")
 
 
 if __name__ == "__main__":
     f3(); f4(); f5()
-    print(f"  saved to {OUT}/ (PDF for LaTeX, PNG to check)")
+    print(f"  ✅ salvas em {OUT}/ (PDF para o LaTeX, PNG para conferir)")
