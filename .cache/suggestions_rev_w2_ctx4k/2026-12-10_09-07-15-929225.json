@@ -1,0 +1,127 @@
+{
+  "timestamp": "2026-12-10T09:07:15.929184",
+  "query_hash": "42c4d0640cfb",
+  "suggestions": [
+    "pre-filter date_dim tables into CTEs",
+    "join filtered tables instead of filtering in WHERE",
+    "reorder joins to reduce intermediate rows",
+    "move aggregation to final query",
+    "pre-filter a large table as a CTE before the join",
+    "split an OR predicate into UNION ALL branches"
+  ],
+  "improvement_pct": null,
+  "model": "qwen-reasoning+think+nohw+noplan+schemalink",
+  "arm": "aided",
+  "outcome": "mechanics_failed",
+  "used_fallback": true,
+  "inference_ms": 180011.5,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "93f4277565e9",
+  "order_by_class": "lim_ord",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form",
+  "corrector_rescued": false,
+  "optimized_sql": null,
+  "reached_sql": "WITH\nfiltered_d1 AS (\n    SELECT d_date_sk\n    FROM date_dim\n    WHERE d_moy = 4 AND d_year = 1999\n),\nfiltered_d2 AS (\n    SELECT d_date_sk\n    FROM date_dim\n    WHERE d_moy BETWEEN 4 AND 10 AND d_year = 1999\n),\nfiltered_d3 AS (\n    SELECT d_date_sk\n    FROM date_dim\n    WHERE d_moy BETWEEN 4 AND 10 AND d_year = 1999\n),\nstore_sales_filtered AS (\n    SELECT *\n    FROM store_sales\n    JOIN filtered_d1 ON store_sales.ss_sold_date_sk = filtered_d1.d_date_sk\n),\nstore_returns_filtered AS (\n    SELECT *\n    FROM store_returns\n    JOIN filtered_d2 ON store_returns.sr_returned_date_sk = filtered_d2.d_date_sk\n),\ncatalog_sales_filtered AS (\n    SELECT *\n    FROM catalog_sales\n    JOIN filtered_d3 ON catalog_sales.cs_sold_date_sk = filtered_d3.d_date_sk\n),\njoined_sales_returns AS (\n    SELECT *\n    FROM store_sales_filtered\n    JOIN store_returns_filtered ON\n        store_sales_filtered.ss_customer_sk = store_returns_filtered.sr_customer_sk\n        AND store_sales_filtered.ss_item_sk = store_returns_filtered.sr_item_sk\n        AND store_sales_filtered.ss_ticket_number = store_returns_filtered.sr_ticket_number\n),\njoined_with_item_store AS (\n    SELECT\n        joined_sales_returns.*,\n        store.s_store_id,\n        store.s_store_name,\n        item.i_item_id,\n        item.i_item_desc\n    FROM\n        joined_sales_returns\n    JOIN store ON\n        joined_sales_returns.ss_store_sk = store.s_store_sk\n    JOIN item ON\n        joined_sales_returns.ss_item_sk = item.i_item_id\n),\nfinal_query AS (\n    SELECT\n        item.i_item_id AS i_item_id,\n        item.i_item_desc AS i_item_desc,\n        store.s_store_id AS s_store_id,\n        store.s_store_name AS s_store_name,\n        MAX(store_sales_filtered.ss_net_profit) AS ss_net_profit,\n        MAX(store_returns_filtered.sr_net_loss) AS sr_net_loss,\n        MAX(catalog_sales_filtered.cs_net_profit) AS cs_net_profit\n    FROM\n        joined_with_item_store\n    JOIN catalog_sales_filtered ON\n        joined_with_item_store.ss_customer_sk = catalog_sales_filtered.cs_bill_customer_sk\n        AND joined_with_item_store.ss_item_sk = catalog_sales_filtered.cs_item_sk\n    GROUP BY\n        item.i_item_id,\n        item.i_item_desc,\n        store.s_store_id,\n        store.s_store_name\n)\nSELECT\n    i_item_id,\n    i_item_desc,\n    s_store_id,\n    s_store_name,\n    ss_net_profit,\n    sr_net_loss,\n    cs_net_profit\nFROM\n    final_query\nORDER BY\n    s_store_id,\n    i_item_id\nLIMIT 100",
+  "reasoning_trace": "<think>\nOkay, let's take a look at this query. The user wants to optimize it, and they've already tried some strategies. I need to come up with a different approach. Let me start by understanding the query structure.\n\nThe original query is joining store_sales, store_returns, catalog_sales with date_dim three times (d1, d2, d3), and item, store tables. The goal is to get max profits and losses grouped by item and store. The main filters are on date dimensions with specific months and years.\n\nFirst, I notice that the query has three date_dim tables joined, each with different conditions. The previous strategies mentioned using CTEs for date_dim, but maybe there's another way. Also, the joins between sales tables and date_dim might be causing performance issues.\n\nLooking at the joins: store_sales is joined with d1 where d1.d_moy=4 and d1.d_year=1999. Similarly for d2 and d3. The date_dim is being used three times, which could be redundant. Maybe combining these date filters into a single CTE or using a derived table that precomputes the necessary date ranges would help. That way, we avoid joining date_dim three times and can filter the dates upfront.\n\nAnother thing is the joins between the sales tables. For example, store_sales is joined with store_returns on ss_customer_sk = sr_customer_sk, ss_item_sk = sr_item_sk, and ss_ticket_number = sr_ticket_number. These joins might be expensive if there are a lot of rows. Maybe creating indexes on these columns could help, but the user already mentioned index strategies.\n\nWait, the user's previous strategy included creating CTEs for each sales table with pre-filtered dates. But maybe there's a way to reduce the number of joins. For example, if the date filters can be applied to the sales tables first, then joining them with other tables would have fewer rows to process.\n\nAlso, the group by is on i_item_id, i_item_desc, s_store_id, s_store_name. The item and store tables are joined, so maybe pre-filtering those tables based on the date conditions could help. For instance, if the item has certain attributes that are relevant to the date ranges, but I don't see that in the query.\n\nAnother thought: the date_dim is being joined three times with different conditions. Each join could be a separate CTE that filters the date_dim for the specific month and year. Then, these CTEs can be used in the joins instead of joining date_dim multiple times. That would reduce the number of joins and possibly the data being processed.\n\nAlso, the LIMIT 100 at the end might be applied after all joins and aggregations. If we can apply the LIMIT earlier, maybe during the aggregation steps, that could reduce the amount of data processed. But the user's previous strategy mentioned that, so maybe another approach is needed.\n\nWait, the query has three date_dim joins. Each date_dim is used for different purposes. For example, d1 is for store_sales, d2 for store_returns, and d3 for catalog_sales. If we can precompute these date ranges as CTEs, then join each sales table with its respective date CTE, that might reduce the number of joins and improve performance.\n\nAnother angle: the store_sales, store_returns, and catalog_sales tables are all being joined with date_dim. If these tables have indexes on their date_sk columns, that could speed up the joins. But the user already suggested index strategies.\n\nAlternatively, maybe the date filters can be applied as subqueries in the FROM clause. For example, selecting the necessary date_sk values from date_dim where the conditions are met, then joining those with the sales tables. This would filter the date_dim early, reducing the rows to join.\n\nSo, the main idea is to reduce the number of date_dim joins by precomputing the filtered date_sk values for each sales table. That way, each sales table is joined with a smaller, pre-filtered date_dim result, which could speed up the joins and reduce the overall data processed.\n\nAnother possibility is to check if the date_dim has indexes on d_moy and d_year. If not, adding indexes on those columns could help, but the user already mentioned that. However, since the query is using three date_dim instances, maybe combining them into a single CTE with the necessary filters would be better.\n\nSo, the optimization strategy could involve creating three CTEs for date_dim, each filtered by their respective conditions (d_moy=4, d_year=1999 for d1; d2 between 4-10 and d_year=1999; etc.), then joining each sales table with its corresponding CTE. This would avoid joining date_dim three times and instead use pre-filtered results, which could reduce the join cost and improve performance.\n\n</think>\n\n1. **Precompute Date Filters as CTEs** \u2014 TARGET: `date_dim` (d1, d2, d3) \u2014 TRANSFORMATION: Replace each date_dim join with a CTE that precomputes filtered date_sk values (e.g., `d1_filtered` for `d_moy=4 AND d_year=1999`, `d2_filtered` for `d_moy BETWEEN 4 AND 10 AND d_year=1999`) to avoid redundant date joins and reduce join cardinality  \n2. **Early Join with Precomputed Date CTEs** \u2014 TARGET: `store_sales`, `store_returns`, `catalog_sales` \u2014 TRANSFORMATION: Join each sales table with its corresponding date CTE first (e.g., `store_sales JOIN d1_filtered ON ss_sold_date_sk = d1_filtered.d_date_sk`) to filter rows before joining with other tables  \n3. **Index Date Filter Columns** \u2014 TARGET: `date_dim` \u2014 TRANSFORMATION: Add indexes on `(d_date_sk, d_moy, d_year)` to accelerate filtering for all three date_dim instances in the query  \n4. **Filter Store Table Early** \u2014 TARGET: `store` \u2014 TRANSFORMATION: Join `store` with pre-filtered sales tables first, then apply `s_store_id`/`s_store_name` grouping to limit downstream processing  \n5. **Index Composite Join Keys** \u2014 TARGET: `store_sales`, `store_returns`, `catalog_sales` \u2014 TRANSFORMATION: Add composite indexes on `(ss_sold_date_sk, ss_item_sk, ss_store_sk)`, `(sr_returned_date_sk, sr_item_sk, sr_customer_sk)`, and `(cs_sold_date_sk, cs_item_sk)` to accelerate filtered joins  \n6. **Materialize Aggregation Previews** \u2014 TARGET: `store_sales`, `store_returns`, `catalog, sales` \u2014 TRANSFORMATION: Precompute `MAX(ss_net_profit)`, `MAX(sr_net_loss)`, and `MAX(cs_net_profit)` per item/store in subqueries to avoid repeated aggregation on full joins  \n7. **Avoid Redundant Date Joins** \u2014 TARGET: `date_dim` (d1, d2, d3) \u2014 TRANSFORMATION: Replace repeated date_dim joins with a single CTE that precomputes all required date ranges (e.g., `d1`, `d2`, `d3` as derived tables)  \n8. **Limit Aggregation Scope** \u2014 TARGET: `store_sales`, `store_returns`, `catalog_sales` \u2014 TRANSFORMATION: Apply `LIMIT 100` to intermediate aggregation results (e.g., after joining with `item` and `store`) to reduce downstream processing  \n9. **Index Grouping Columns** \u2014 TARGET: `store` \u2014 TRANSFORMATION: Add index on `(s_store_sk, s_store_id, s_store_name)` to optimize joins and grouping with sales tables  \n10. **Analyze Statistics** \u2014 TARGET: All tables \u2014 TRANSFORMATION: Ensure statistics are up-to-date for all tables involved to improve query planner accuracy for join and filter cost estimation",
+  "metrics": {
+    "execution_time": {
+      "original_ms": null,
+      "optimized_ms": null,
+      "delta_ms": null,
+      "improvement_pct": null,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 179095.2,
+      "optimized": null,
+      "reduced": null
+    },
+    "integrity": {
+      "hash_match": null
+    },
+    "inference_ms": 174193.3,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 5818.2,
+    "total_inference_ms": 180011.5,
+    "writer_inference_ms": 714345.9,
+    "writer_tokens_in": 17185,
+    "writer_tokens_out": 25751,
+    "writer_calls": 6,
+    "writer_num_ctx": 4096,
+    "writer_num_predict": 12288,
+    "writer_call_log": [
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 1964,
+        "eval_count": 5004,
+        "done_reason": "stop",
+        "writer_ms": 134447.7
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2562,
+        "eval_count": 3209,
+        "done_reason": "stop",
+        "writer_ms": 88785.3
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 3485,
+        "eval_count": 2456,
+        "done_reason": "stop",
+        "writer_ms": 70388.2
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2822,
+        "eval_count": 6122,
+        "done_reason": "stop",
+        "writer_ms": 167661.2
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 3176,
+        "eval_count": 4480,
+        "done_reason": "stop",
+        "writer_ms": 124556.0
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 3176,
+        "eval_count": 4480,
+        "done_reason": "stop",
+        "writer_ms": 128507.5
+      }
+    ],
+    "writer_done_reasons": {
+      "stop": 6
+    }
+  },
+  "errors": [
+    "Optimized query execution error: (psycopg2.errors.UndefinedFunction) operator does not exist: integer = character\nLINE 52:         joined_sales_returns.ss_item_sk = item.i_item_id\n                                                 ^\nHINT:  No operator matches the given name and argument types. You might need to add explicit type casts.\n\n[SQL: SELECT * FROM (WITH\nfiltered_d1 AS (\n    SELECT d_date_sk\n    FROM date_dim\n    WHERE d_moy = 4 AND d_year = 1999\n),\nfiltered_d2 AS (\n    SELECT d_date_sk\n    FROM date_dim\n    WHERE d_moy BETWEEN 4 AND 10 AND d_year = 1999\n),\nfiltered_d3 AS (\n    SELECT d_date_sk\n    FROM date_dim\n    WHERE d_moy BETWEEN 4 AND 10 AND d_year = 1999\n),\nstore_sales_filtered AS (\n    SELECT *\n    FROM store_sales\n    JOIN filtered_d1 ON store_sales.ss_sold_date_sk = filtered_d1.d_date_sk\n),\nstore_returns_filtered AS (\n    SELECT *\n    FROM store_returns\n    JOIN filtered_d2 ON store_returns.sr_returned_date_sk = filtered_d2.d_date_sk\n),\ncatalog_sales_filtered AS (\n    SELECT *\n    FROM catalog_sales\n    JOIN filtered_d3 ON catalog_sales.cs_sold_date_sk = filtered_d3.d_date_sk\n),\njoined_sales_returns AS (\n    SELECT *\n    FROM store_sales_filtered\n    JOIN store_returns_filtered ON\n        store_sales_filtered.ss_customer_sk = store_returns_filtered.sr_customer_sk\n        AND store_sales_filtered.ss_item_sk = store_returns_filtered.sr_item_sk\n        AND store_sales_filtered.ss_ticket_number = store_returns_filtered.sr_ticket_number\n),\njoined_with_item_store AS (\n    SELECT\n        joined_sales_returns.*,\n        store.s_store_id,\n        store.s_store_name,\n        item.i_item_id,\n        item.i_item_desc\n    FROM\n        joined_sales_returns\n    JOIN store ON\n        joined_sales_returns.ss_store_sk = store.s_store_sk\n    JOIN item ON\n        joined_sales_returns.ss_item_sk = item.i_item_id\n),\nfinal_query AS (\n    SELECT\n        item.i_item_id AS i_item_id,\n        item.i_item_desc AS i_item_desc,\n        store.s_store_id AS s_store_id,\n        store.s_store_name AS s_store_name,\n        MAX(store_sales_filtered.ss_net_profit) AS ss_net_profit,\n        MAX(store_returns_filtered.sr_net_loss) AS sr_net_loss,\n        MAX(catalog_sales_filtered.cs_net_profit) AS cs_net_profit\n    FROM\n        joined_with_item_store\n    JOIN catalog_sales_filtered ON\n        joined_with_item_store.ss_customer_sk = catalog_sales_filtered.cs_bill_customer_sk\n        AND joined_with_item_store.ss_item_sk = catalog_sales_filtered.cs_item_sk\n    GROUP BY\n        item.i_item_id,\n        item.i_item_desc,\n        store.s_store_id,\n        store.s_store_name\n)\nSELECT\n    i_item_id,\n    i_item_desc,\n    s_store_id,\n    s_store_name,\n    ss_net_profit,\n    sr_net_loss,\n    cs_net_profit\nFROM\n    final_query\nORDER BY\n    s_store_id,\n    i_item_id\nLIMIT 100) AS _s LIMIT 0]\n(Background on this error at: https://sqlalche.me/e/20/f405)"
+  ],
+  "strategy": "1. **Precompute Date Filters as CTEs** \u2014 TARGET: `date_dim` (d1, d2, d3) \u2014 TRANSFORMATION: Replace each date_dim join with a CTE that precomputes filtered date_sk values (e.g., `d1_filtered` for `d_moy=4 AND d_year=1999`, `d2_filtered` for `d_moy BETWEEN 4 AND 10 AND d_year=1999`) to avoid redundant date joins and reduce join cardinality  \n2. **Early Join with Precomputed Date CTEs** \u2014 TARGET: `store_sales`, `store_returns`, `catalog_sales` \u2014 TRANSFORMATION: Join each sales table with its corresponding date CTE first (e.g., `store_sales JOIN d1_filtered ON ss_sold_date_sk = d1_filtered.d_date_sk`) to filter rows before joining with other tables  \n3. **Index Date Filter Columns** \u2014 TARGET: `date_dim` \u2014 TRANSFORMATION: Add indexes on `(d_date_sk, d_moy, d_year)` to accelerate filtering for all three date_dim instances in the query  \n4. **Filter Store Table Early** \u2014 TARGET: `store` \u2014 TRANSFORMATION: Join `store` with pre-filtered sales tables first, then apply `s_store_id`/`s_store_name` grouping to limit downstream processing  \n5. **Index Composite Join Keys** \u2014 TARGET: `store_sales`, `store_returns`, `catalog_sales` \u2014 TRANSFORMATION: Add composite indexes on `(ss_sold_date_sk, ss_item_sk, ss_store_sk)`, `(sr_returned_date_sk, sr_item_sk, sr_customer_sk)`, and `(cs_sold_date_sk, cs_item_sk)` to accelerate filtered joins  \n6. **Materialize Aggregation Previews** \u2014 TARGET: `store_sales`, `store_returns`, `catalog, sales` \u2014 TRANSFORMATION: Precompute `MAX(ss_net_profit)`, `MAX(sr_net_loss)`, and `MAX(cs_net_profit)` per item/store in subqueries to avoid repeated aggregation on full joins  \n7. **Avoid Redundant Date Joins** \u2014 TARGET: `date_dim` (d1, d2, d3) \u2014 TRANSFORMATION: Replace repeated date_dim joins with a single CTE that precomputes all required date ranges (e.g., `d1`, `d2`, `d3` as derived tables)  \n8. **Limit Aggregation Scope** \u2014 TARGET: `store_sales`, `store_returns`, `catalog_sales` \u2014 TRANSFORMATION: Apply `LIMIT 100` to intermediate aggregation results (e.g., after joining with `item` and `store`) to reduce downstream processing  \n9. **Index Grouping Columns** \u2014 TARGET: `store` \u2014 TRANSFORMATION: Add index on `(s_store_sk, s_store_id, s_store_name)` to optimize joins and grouping with sales tables  \n10. **Analyze Statistics** \u2014 TARGET: All tables \u2014 TRANSFORMATION: Ensure statistics are up-to-date for all tables involved to improve query planner accuracy for join and filter cost estimation",
+  "writer": "local:qwen3:8b+think",
+  "strategy_attempts": 3,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe strategy asked for precomputing date filters as CTEs and early joining with precomputed date CTEs, and the rewrite implements both by creating filtered_d1, filtered_d2, filtered_d3, and"
+  },
+  "raw_sql": "select i_item_id ,i_item_desc ,s_store_id ,s_store_name ,max(ss_net_profit) as store_sales_profit ,max(sr_net_loss) as store_returns_loss ,max(cs_net_profit) as catalog_sales_profit from store_sales ,store_returns ,catalog_sales ,date_dim d1 ,date_dim d2 ,date_dim d3 ,store ,item where d1.d_moy = 4 and d1.d_year = 1999 and d1.d_date_sk = ss_sold_date_sk and i_item_sk = ss_item_sk and s_store_sk = ss_store_sk and ss_customer_sk = sr_customer_sk and ss_item_sk = sr_item_sk and ss_ticket_number = sr_ticket_number and sr_returned_date_sk = d2.d_date_sk and d2.d_moy between 4 and 10 and d2.d_year = 1999 and sr_customer_sk = cs_bill_customer_sk and sr_item_sk = cs_item_sk and cs_sold_date_sk = d3.d_date_sk and d3.d_moy between 4 and 10 and d3.d_year = 1999 group by i_item_id ,i_item_desc ,s_store_id ,s_store_name order by i_item_id ,i_item_desc ,s_store_id ,s_store_name limit 100"
+}

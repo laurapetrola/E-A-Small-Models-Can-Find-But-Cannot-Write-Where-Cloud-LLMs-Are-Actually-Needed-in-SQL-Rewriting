@@ -39,6 +39,27 @@ def _hw_pin() -> dict:
     return pin
 
 
+_STRATEGY_TRIGGERS = ("two_agent_strategy", "cached_strategy", "fixed_strategy")
+
+
+def _strategy_counters(state: dict, trigger: str | None) -> dict:
+    """Contadores do Loop 2 (2-agentes) depois de um passe do architect.
+
+    ⛔ BUG CORRIGIDO 06/12 (Passo 3B, SQLStorm): a contagem era `+1 if strategy_out is not None and …`.
+       Quando o FIND estourava `ARCHITECT_TIMEOUT_S` (450 s), `strategy_out` ficava None ⇒ a tentativa NÃO
+       contava, mas `corrector_attempts` voltava a 0 ⇒ corretor repara o SQL anterior → no_gain → volta ao
+       architect → estoura outra vez → … SEM LIMITE. A `ss_25074 run1` girou ~11 h (36 reparações, 38
+       chamadas ao qwen) até o servidor ser parado. Agora um passe do FIND conta como 1 das
+       `MAX_STRATEGY_ATTEMPTS` tenha ou não produzido estratégia: estourar o prazo É gastar uma tentativa.
+       ⚠️ A C1/P1 correram com o comportamento antigo (as runs apanhadas terão acabado em timeout de socket).
+    """
+    novo = trigger in _STRATEGY_TRIGGERS
+    return {
+        "strategy_attempts": state.get("strategy_attempts", 0) + (1 if novo else 0),
+        "corrector_attempts": 0 if novo else state.get("corrector_attempts", 0),
+    }
+
+
 def _invoke_with_deadline(llm, messages):
     """Invoke the LLM, capping a SINGLE call's wall-clock at ARCHITECT_TIMEOUT_S (0 = no cap).
     On the cap, stop streaming and return whatever was generated so far + timed_out=True — so a runaway
@@ -259,10 +280,28 @@ def architect(state: PipelineState) -> PipelineState:
             # O writer ainda ESCREVE e o executor RE-VALIDA (S=1 + ganho); o hook do input_router reforça/
             # rebaixa a entrada por cached_strategy_id. Inerte quando STRATEGY_CACHE=off.
             from src.pipeline.discovery import strategy_cache
+            # R2-D3 / R2-R2 (revisão EDBT 2027, #266) — controlo UNINFORMED / GENERIC-STRATEGY WRITER.
+            # Com `FIXED_STRATEGY` definido, o FIND ⛔ NÃO é chamado: σ passa a ser esse texto fixo, e o
+            # WRITE recebe-o pelo MESMO campo `{strategy}` do mesmo prompt. Mede quanto o escritor acerta
+            # SEM a estratégia do achador. ⭐ Orçamento IDÊNTICO ao Aided-Cloud: o trigger `fixed_strategy`
+            # entra nas MESMAS contagens que `two_agent_strategy` (strategy_attempts + reset do
+            # corrector_attempts, no return abaixo) — senão o controlo teria outro nº de tentativas.
+            # ⚠️ Em re-estratégia (Loop 2) devolve o MESMO σ: o controlo não tem achador para mudar de
+            #    ideia; o escritor continua a receber o histórico das tentativas, como no braço real.
+            # ⛔ Inerte quando a variável está vazia ⇒ toda célula da v1 corre byte-idêntica.
+            # σ POR PEDIDO (braço pareado) tem precedência sobre o global (braço genérico).
+            _fixed = (state.get("fixed_strategy") or os.getenv("FIXED_STRATEGY", "")).strip()
             _cache_hit = (strategy_cache.lookup(raw_sql, dialect=backend.sqlglot_dialect())
-                          if (strategy_cache.enabled() and not reflection_errors and not retry_hint)
+                          if (strategy_cache.enabled() and not reflection_errors and not retry_hint
+                              and not _fixed)
                           else None)
-            if _cache_hit is not None:
+            if _fixed:
+                strategy_out = _fixed
+                optimized_sql = None                                                 # o WRITER produz o SQL
+                architect_timed_out = False
+                reasoning_trace = "[fixed strategy — FIND bypassed (uninformed-writer control, R2-D3)]"
+                decomposed_prov = {**decomposed_prov, "trigger": "fixed_strategy", "transform": None}
+            elif _cache_hit is not None:
                 strategy_out = _cache_hit["strategy"]
                 optimized_sql = None                                                 # o WRITER produz o SQL
                 architect_timed_out = False
@@ -342,8 +381,9 @@ def architect(state: PipelineState) -> PipelineState:
         "from_corrector": False,    # the architect (model) produced this SQL, NOT the corrector — clears any prior flag
         # 2-AGENTES: a estratégia (None no raw) + contadores. Nova estratégia → reseta writer_attempts (corrector_attempts).
         "strategy": strategy_out,
-        "strategy_attempts": state.get("strategy_attempts", 0) + (1 if strategy_out is not None and decomposed_prov.get("trigger") in ("two_agent_strategy", "cached_strategy") else 0),
-        "corrector_attempts": 0 if decomposed_prov.get("trigger") in ("two_agent_strategy", "cached_strategy") else state.get("corrector_attempts", 0),
+        # ⚠️ `fixed_strategy` (R2-D3) conta EXATAMENTE como `two_agent_strategy` — é o que dá ao controlo
+        #    o mesmo orçamento de tentativas que o Aided-Cloud. ⛔ Não remover da lista.
+        **_strategy_counters(state, decomposed_prov.get("trigger")),
         # #12: id da entrada do cache quando o bypass reusou uma estratégia (o hook do input_router reforça/rebaixa por ele).
         "cached_strategy_id": cached_strategy_id,
         # #12: flag STICKY p/ a curva de auto-melhoria — True se QUALQUER passe usou o cache (não reseta na re-estratégia).

@@ -113,8 +113,35 @@ class PostgresBackend(SQLBackend):
     def _nonsargable_remedy(self) -> str:  # H4: PG-specific — never sent to the MySQL model
         return "a trigram/GIN index"
 
-    def sample_hash(self, query: str, timeout_s: int | None = None, uri: str | None = None) -> tuple[str | None, str | None]:
+    def sample_hash(self, query: str, timeout_s: int | None = None, uri: str | None = None,
+                    full_result_check: bool | None = None) -> tuple[str | None, str | None]:
+        """Digest do gate S=1.
+
+        R2-D1 (revisão EDBT 2027): `full_result_check` — None ⇒ lê `FULL_RESULT_CHECK` (default
+        LIGADO). Ligado ⇒ `full_multiset`: o result-set INTEIRO, em streaming, sem `LIMIT`.
+        Desligado ⇒ `prefix_100`: o gate da v1, ⛔ BYTE-IDÊNTICO ao de antes (não foi reescrito —
+        o corpo antigo está logo abaixo, intacto). Os dois digests têm formatos diferentes de
+        propósito: só se comparam DENTRO do mesmo modo, e o modo vai gravado no trace.
+        """
+        from src.pipeline.verification import full_multiset_digest, full_result_check_enabled
+        if full_result_check is None:
+            full_result_check = full_result_check_enabled()
         stripped = query.strip().rstrip(";").strip()
+        if full_result_check:
+            try:
+                engine = get_engine(uri)
+                with engine.connect() as conn:
+                    budget = timeout_s or int(os.getenv("SAMPLE_HASH_TIMEOUT_S", "120"))
+                    conn.execute(text(f"SET statement_timeout = '{budget}s'"))
+                    # ⭐ stream_results: cursor do lado do servidor ⇒ memória limitada. Sem isto o
+                    #    psycopg2 traz o result-set INTEIRO para o cliente antes da 1.ª linha.
+                    result = conn.execution_options(stream_results=True, max_row_buffer=5000) \
+                                 .execute(text(self._ordered_sample_sql(conn, stripped, None)))
+                    digest, _n = full_multiset_digest(result)
+                    return digest, None
+            except Exception as e:
+                return None, str(e)
+        # ── prefix_100: o gate da v1, INALTERADO ─────────────────────────────────────────────
         # Wrap as a derived table and re-sample deterministically. A subquery may itself
         # contain WITH / ORDER BY / LIMIT (valid in PG and MySQL 8), so this handles CTE and
         # window-function queries too — avoids the fragile regex that truncated an ORDER BY

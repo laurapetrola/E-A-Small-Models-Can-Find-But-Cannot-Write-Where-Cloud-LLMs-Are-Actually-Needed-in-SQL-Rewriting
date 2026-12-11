@@ -698,7 +698,7 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         engines override. None on either side ⇒ the sample hash stands alone (e.g. original timed out)."""
         return None
 
-    def _ordered_sample_sql(self, conn, stripped: str, n: int) -> str:
+    def _ordered_sample_sql(self, conn, stripped: str, n: int | None) -> str:
         """Deterministic sampling SQL for sample_hash/sample_rows: ORDER BY **ALL** columns (positional),
         not just column 1 — else, on a result >n rows where column 1 TIES across the n-th-row boundary,
         WHICH rows the LIMIT keeps is plan-dependent → two equivalent queries can hash differently
@@ -707,6 +707,11 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         from sqlalchemy import text
         ncols = len(conn.execute(text(f"SELECT * FROM ({stripped}) AS _s LIMIT 0")).keys())
         order = ", ".join(str(i) for i in range(1, ncols + 1)) or "1"
+        # R2-D1 (revisão EDBT 2027): `n=None` ⇒ SEM `LIMIT` — o result-set inteiro, na MESMA ordem
+        # total. É o modo `full_multiset`. ⛔ Todos os chamadores da v1 passam `100` explicitamente,
+        # por isso o SQL deles sai BYTE-IDÊNTICO ao de antes desta mudança.
+        if n is None:
+            return f"SELECT * FROM ({stripped}) AS _sample ORDER BY {order}"
         return f"SELECT * FROM ({stripped}) AS _sample ORDER BY {order} LIMIT {int(n)}"
 
     def _nonsargable_remedy(self) -> str:

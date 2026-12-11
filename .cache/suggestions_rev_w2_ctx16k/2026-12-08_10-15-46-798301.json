@@ -1,0 +1,82 @@
+{
+  "timestamp": "2026-12-08T10:15:46.798277",
+  "query_hash": "7ade099a566c",
+  "suggestions": [
+    "decorrelate scalar aggregate subquery into CTE plus join",
+    "pre-filter a large table as a CTE before the join",
+    "split a correlated subquery into a join with a derived table"
+  ],
+  "improvement_pct": 95.42,
+  "model": "qwen-reasoning+think+nohw+noplan+schemalink",
+  "arm": "aided",
+  "outcome": "rewrite_correct",
+  "used_fallback": true,
+  "inference_ms": 47684.7,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF1_fallback",
+  "paired_strategy_id": "8bda745bff01",
+  "order_by_class": "lim_ord",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": true,
+  "production_path": "free_form_corrected:local",
+  "corrector_rescued": true,
+  "optimized_sql": "WITH customer_total_return AS (\n    SELECT sr_customer_sk AS ctr_customer_sk,\n           sr_store_sk AS ctr_store_sk,\n           SUM(sr_fee) AS ctr_total_return\n    FROM store_returns\n    JOIN date_dim ON store_returns.sr_returned_date_sk = date_dim.d_date_sk\n    WHERE date_dim.d_year = 2000\n    GROUP BY sr_customer_sk, sr_store_sk\n),\nstore_avg AS (\n    SELECT ctr_store_sk,\n           AVG(ctr_total_return) AS avg_total\n    FROM customer_total_return\n    GROUP BY ctr_store_sk\n)\nSELECT c.c_customer_id\nFROM customer_total_return ctr1\nJOIN store_avg sa ON ctr1.ctr_store_sk = sa.ctr_store_sk\nJOIN store s ON s.s_store_sk = ctr1.ctr_store_sk\nJOIN customer c ON c.c_customer_sk = ctr1.ctr_customer_sk\nWHERE sa.avg_total * 1.2 < ctr1.ctr_total_return\n  AND s.s_state = 'TN'\nORDER BY c.c_customer_id\nLIMIT 100",
+  "reached_sql": "WITH customer_total_return AS (\n    SELECT sr_customer_sk AS ctr_customer_sk,\n           sr_store_sk AS ctr_store_sk,\n           SUM(sr_fee) AS ctr_total_return\n    FROM store_returns\n    JOIN date_dim ON store_returns.sr_returned_date_sk = date_dim.d_date_sk\n    WHERE date_dim.d_year = 2000\n    GROUP BY sr_customer_sk, sr_store_sk\n),\nstore_avg AS (\n    SELECT ctr_store_sk,\n           AVG(ctr_total_return) AS avg_total\n    FROM customer_total_return\n    GROUP BY ctr_store_sk\n)\nSELECT c.c_customer_id\nFROM customer_total_return ctr1\nJOIN store_avg sa ON ctr1.ctr_store_sk = sa.ctr_store_sk\nJOIN store s ON s.s_store_sk = ctr1.ctr_store_sk\nJOIN customer c ON c.c_customer_sk = ctr1.ctr_customer_sk\nWHERE sa.avg_total * 1.2 < ctr1.ctr_total_return\n  AND s.s_state = 'TN'\nORDER BY c.c_customer_id\nLIMIT 100",
+  "reasoning_trace": "<think>\nOkay, let's tackle this query optimization problem. First, I need to understand the original query and identify potential bottlenecks. The query uses a Common Table Expression (CTE) called customer_total_return, which aggregates SR_FEE from store_returns joined with date_dim where the returned date is in 2000. Then, it selects customer IDs from customer where their total return is more than 1.2 times the average for their store in Tennessee.\n\nLooking at the CTE, the join between store_returns and date_dim on sr_returned_date_sk = d_date_sk and d_year = 2000 might be expensive. Since date_dim has 73k rows, filtering by d_year=2000 could still be a lot. Maybe using an index on d_date_sk and d_year would help, but the main issue is the join.\n\nNext, the CTE groups by sr_customer_sk and sr_store_sk, summing SR_FEE. If there are many rows in store_returns, this could be a large scan. Maybe precomputing this aggregation with indexes on sr_customer_sk, sr_store_sk, and sr_returned_date_sk could speed things up.\n\nThe main query then uses a subquery to compute the average ctr_total_return for each store. This subquery is correlated with the outer query via ctr_store_sk. If the CTE is large, this subquery might be expensive. Perhaps materializing the CTE result into a temporary table or using a CTE with a materialized view could help, but since the query is already using a CTE, maybe optimizing the CTE first would be better.\n\nAnother point is the join between customer_total_return and store on s_store_sk. If the store table is small (only 44 rows), this might not be the issue. However, the filter s_state = 'TN' could be optimized by ensuring there's an index on s_state.\n\nThe final join with customer on ctr1.ctr_customer_sk = c_customer_sk might be efficient if there's an index on c_customer_sk. But the main cost is likely in the CTE and the correlated subquery.\n\nPossible optimizations: \n\n1. Precompute the CTE result with indexes to reduce the join cost.\n2. Use a CTE with a materialized view or a temporary table to avoid recalculating the aggregation.\n3. Optimize the correlated subquery by ensuring it's using the right indexes and maybe rewriting it as a join instead of a subquery.\n4. Ensure that the date_dim filter is optimized, maybe using an index on d_year.\n\nWait, the original query has a join between store_returns and date_dim. If date_dim is large, filtering by d_year=2000 might still be a lot. Maybe using an index on d_date_sk and d_year would help. Also, the CTE's group by could benefit from indexes on sr_customer_sk and sr_store_sk.\n\nAnother thought: the correlated subquery in the main query might be causing repeated calculations. If we can rewrite that as a join, it might reduce the overhead. For example, using a lateral join or a common table expression with a window function to calculate the average per store.\n\nAlso, the final limit 100 might be okay, but if the data is skewed, it could still be expensive. However, the main cost is likely in the CTE and the correlated subquery.\n\nSo, the optimization steps would focus on the CTE's join and aggregation, the correlated subquery, and ensuring that the necessary indexes are in place for the joins and filters.\n\n</think>\n\n1. **Index Scan Optimization** \u2014 TARGET: `store_returns.sr_returned_date_sk` \u2014 TRANSFORMATION: Add an index on `sr_returned_date_sk` to accelerate the join with `date_dim`  \n2. **Materialized CTE** \u2014 TARGET: `customer_total_return` CTE \u2014 TRANSFORMATION: Replace the CTE with a materialized subquery or temporary table to avoid repeated computation in the correlated subquery  \n3. **Correlated Subquery Rewrite** \u2014 TARGET: Subquery in `WHERE ctr1.ctr_total_return > (...)` \u2014 TRANSFORMATION: Rewrite as a join with a window function to compute `AVG(ctr_total_return) OVER (PARTITION BY ctr_store_sk)`  \n4. **Index on Store State** \u2014 TARGET: `store.s_state` \u2014 TRANSFORMATION: Add an index on `s_state` to filter `s_state = 'TN'` more efficiently  \n5. **Index on Customer SK** \u2014 TARGET: `customer.c_customer_sk` \u2014 TRANSFORMATION: Ensure an index exists on `c_customer_sk` to optimize the final join with `ctr1.ctr_customer_sk`  \n6. **Filter Pushdown** \u2014 TARGET: `date_dim` join condition \u2014 TRANSFORMATION: Pre-filter `date_dim` to only include `d_year = 2000` before joining with `store_returns`  \n7. **Aggregation Optimization** \u2014 TARGET: `store_returns` table \u2014 TRANSFORMATION: Add composite indexes on `(sr_customer_sk, sr_store_sk, sr_returned_date_sk)` to speed up the CTE's GROUP BY and JOIN operations  \n8. **Subquery Correlation Elimination** \u2014 TARGET: Correlated subquery in `WHERE` clause \u2014 TRANSFORMATION: Use a lateral join or precompute store-specific averages in a CTE to avoid repeated scanning of `customer_total_return`  \n9. **Index on Store SK** \u2014 TARGET: `store.s_store_sk` \u2014 TRANSFORMATION: Add an index on `s_store_sk` to optimize the join between `customer_total_return` and `store`  \n10. **Limit Early** \u2014 TARGET: Final `ORDER BY c_customer_id LIMIT 100` \u2014 TRANSFORMATION: Apply the limit earlier in the query plan to reduce the dataset size before expensive joins and filters",
+  "metrics": {
+    "execution_time": {
+      "original_ms": null,
+      "optimized_ms": 2062.845,
+      "delta_ms": null,
+      "improvement_pct": null,
+      "original_floor_ms": 45000.0,
+      "improvement_lower_bound_pct": 95.42,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 1436063.77,
+      "optimized": 138478.21,
+      "reduced": true
+    },
+    "integrity": {
+      "hash_match": true
+    },
+    "inference_ms": 42959.5,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 0,
+    "labeler_inference_ms": 4725.2,
+    "total_inference_ms": 47684.7,
+    "writer_inference_ms": 102746.7,
+    "writer_tokens_in": 1470,
+    "writer_tokens_out": 3951,
+    "writer_calls": 1,
+    "writer_num_ctx": 16384,
+    "writer_num_predict": 12288,
+    "writer_call_log": [
+      {
+        "num_ctx": 16384,
+        "num_predict": 12288,
+        "prompt_eval_count": 1470,
+        "eval_count": 3951,
+        "done_reason": "stop",
+        "writer_ms": 102746.7
+      }
+    ],
+    "writer_done_reasons": {
+      "stop": 1
+    }
+  },
+  "errors": [],
+  "strategy": "1. **Index Scan Optimization** \u2014 TARGET: `store_returns.sr_returned_date_sk` \u2014 TRANSFORMATION: Add an index on `sr_returned_date_sk` to accelerate the join with `date_dim`  \n2. **Materialized CTE** \u2014 TARGET: `customer_total_return` CTE \u2014 TRANSFORMATION: Replace the CTE with a materialized subquery or temporary table to avoid repeated computation in the correlated subquery  \n3. **Correlated Subquery Rewrite** \u2014 TARGET: Subquery in `WHERE ctr1.ctr_total_return > (...)` \u2014 TRANSFORMATION: Rewrite as a join with a window function to compute `AVG(ctr_total_return) OVER (PARTITION BY ctr_store_sk)`  \n4. **Index on Store State** \u2014 TARGET: `store.s_state` \u2014 TRANSFORMATION: Add an index on `s_state` to filter `s_state = 'TN'` more efficiently  \n5. **Index on Customer SK** \u2014 TARGET: `customer.c_customer_sk` \u2014 TRANSFORMATION: Ensure an index exists on `c_customer_sk` to optimize the final join with `ctr1.ctr_customer_sk`  \n6. **Filter Pushdown** \u2014 TARGET: `date_dim` join condition \u2014 TRANSFORMATION: Pre-filter `date_dim` to only include `d_year = 2000` before joining with `store_returns`  \n7. **Aggregation Optimization** \u2014 TARGET: `store_returns` table \u2014 TRANSFORMATION: Add composite indexes on `(sr_customer_sk, sr_store_sk, sr_returned_date_sk)` to speed up the CTE's GROUP BY and JOIN operations  \n8. **Subquery Correlation Elimination** \u2014 TARGET: Correlated subquery in `WHERE` clause \u2014 TRANSFORMATION: Use a lateral join or precompute store-specific averages in a CTE to avoid repeated scanning of `customer_total_return`  \n9. **Index on Store SK** \u2014 TARGET: `store.s_store_sk` \u2014 TRANSFORMATION: Add an index on `s_store_sk` to optimize the join between `customer_total_return` and `store`  \n10. **Limit Early** \u2014 TARGET: Final `ORDER BY c_customer_id LIMIT 100` \u2014 TRANSFORMATION: Apply the limit earlier in the query plan to reduce the dataset size before expensive joins and filters",
+  "writer": "local:qwen3:8b+think",
+  "strategy_attempts": 1,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe strategy's main technique was rewriting the correlated subquery with a join and window function, and the rewrite achieved this by using a precomputed store_avg CTE and joining it with c"
+  },
+  "raw_sql": "with customer_total_return as (select sr_customer_sk as ctr_customer_sk ,sr_store_sk as ctr_store_sk ,sum(SR_FEE) as ctr_total_return from store_returns ,date_dim where sr_returned_date_sk = d_date_sk and d_year =2000 group by sr_customer_sk ,sr_store_sk) select c_customer_id from customer_total_return ctr1 ,store ,customer where ctr1.ctr_total_return > (select avg(ctr_total_return)*1.2 from customer_total_return ctr2 where ctr1.ctr_store_sk = ctr2.ctr_store_sk) and s_store_sk = ctr1.ctr_store_sk and s_state = 'TN' and ctr1.ctr_customer_sk = c_customer_sk order by c_customer_id limit 100"
+}

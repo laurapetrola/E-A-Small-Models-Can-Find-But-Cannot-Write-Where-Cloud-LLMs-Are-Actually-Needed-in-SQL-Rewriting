@@ -192,6 +192,38 @@ def _robust_explain_analyze(backend, sql: str, timeout_s: int | None = None, uri
     return representative
 
 
+def _verification_metadata(state: PipelineState, raw_sql: str, sf1_adjudicated: bool) -> dict:
+    """Os metadados que o revisor #2 pediu gravados em CADA trace novo (EDBT 2027, #266).
+
+    `verification_mode`         R2-D1 — `full_multiset` | `prefix_100` (o gate da v1)
+    `scale_factor`              R2-D2 — `SF20` (ou `PRIMARY_SCALE_LABEL`) | `SF1_fallback`
+    `paired_strategy_id`        R2-R2(c) — SHA-256[:12] de σ, liga o FIND ao WRITE
+    `order_by_class`            a forma da query quanto ao SEU próprio `LIMIT`
+    `nondeterministic_own_limit` ⛔ `LIMIT` sem `ORDER BY` na própria query ⇒ equivalência
+                                a nível de SQL é mal-definida; ⚠️ o land fica, mas MARCADO
+
+    ⭐ Função pura sobre o estado: não toca no banco, logo não pode mudar nenhum veredito — só
+       descreve como ele foi obtido.
+    """
+    from src.pipeline import verification as V
+    classe = V.classify_own_limit(raw_sql)
+    # R2-D3: no controlo uninformed-writer σ é o texto FIXO ⇒ o id é um RÓTULO legível
+    # (`FIXED_STRATEGY_ID`, default `GENERIC_BASELINE`), não um hash — quem lê o trace tem de ver
+    # logo que aquele σ não veio de um achador. ⚠️ Só quando σ É o texto fixo: se algum dia uma run
+    # misturar os dois, o σ real continua a receber o seu hash.
+    _fixed = os.getenv("FIXED_STRATEGY", "").strip()
+    _sid = ((os.getenv("FIXED_STRATEGY_ID", "").strip() or "GENERIC_BASELINE")
+            if _fixed and (state.get("strategy") or "").strip() == _fixed
+            else V.paired_strategy_id(state.get("strategy")))
+    return {
+        "verification_mode": V.verification_mode(),
+        "scale_factor": V.scale_factor_label(sf1_adjudicated),
+        "paired_strategy_id": _sid,
+        "order_by_class": classe,
+        "nondeterministic_own_limit": classe == "lim_noord",
+    }
+
+
 def executor(state: PipelineState) -> PipelineState:
     raw_sql = state["raw_sql"]
     optimized_sql = state.get("optimized_sql", "")
@@ -424,6 +456,11 @@ def executor(state: PipelineState) -> PipelineState:
                     "original": original_explain.get("plan"),
                     "optimized": optimized_explain.get("plan"),
                 },
+                # ⛔ 05/12 (R2-D3): este retorno antecipado NÃO levava os 5 metadados ⇒ 14 registos
+                #    `no_gain` dos Braços A/B foram gravados sem `verification_mode`/`scale_factor`/
+                #    `paired_strategy_id`. O hash acima JÁ foi calculado na primária (o fallback SF1 só
+                #    corre mais abaixo) ⇒ `sf1_adjudicated=False` é o valor verdadeiro aqui.
+                **_verification_metadata(state, raw_sql, False),
             },
             "reflection_errors": [],
             "approved": True,
@@ -509,6 +546,11 @@ def executor(state: PipelineState) -> PipelineState:
     verify_uri = os.getenv("VERIFY_DB_URI")
     scale_divergence = False  # RETIRED as an accept path (see below); kept in the schema for back-compat.
     float_sensitive_sf1 = False
+    # R2-D2 (revisão EDBT 2027): a escala em que o S=1 foi DECIDIDO, gravada no momento da decisão.
+    # ⛔⛔ Não inferir depois. Na v1 o `perf_scale` perdia-se no caminho nó→disco (vem None em 487 lands)
+    #    e a desagregação SF20×SF1 teve de ser DERIVADA de `original_floor_ms` + `float_sensitive`. Aqui
+    #    a flag nasce no ramo que adjudica e viaja no `validation_result`, o trilho que já sobrevive.
+    sf1_adjudicated = False
     # SF1 adjudication fires ONLY when the full-scale original has NO baseline (integrity_ok is None —
     # it or the optimized TIMED OUT). We NO LONGER let SF1 OVERTURN a DEFINITIVE full-scale S≠1 (the
     # retired `scale_divergence` accept): if the full-scale original COMPLETED and its result DIFFERED
@@ -520,10 +562,21 @@ def executor(state: PipelineState) -> PipelineState:
     # integrity_ok is None ⇒ SF1 re-hashes BOTH); only a definitive S≠1 (both hashes, differ) is excluded.
     _opt_verifiable = optimized_hash is not None or optimized_timed_out
     if _opt_verifiable and verify_uri and integrity_ok is None and (orig_timed_out or optimized_timed_out):
-        v_budget = int(os.getenv("VERIFY_SAMPLE_HASH_TIMEOUT_S", "60"))
-        v_orig_hash, _ = backend.sample_hash(raw_sql, timeout_s=v_budget, uri=verify_uri)
+        # VERIFY_SAMPLE_HASH_TIMEOUT_S 60 → 120 por omissão (2026-12-08): a q1 leva ~94,7 s no SF1 com o
+        # gate `full_multiset` ⇒ com 60 s a original estourava e a run saía `unverified` em TODAS as
+        # candidatas. ⚠️ O `.env` sobrepõe este default — conferir lá.
+        v_budget = int(os.getenv("VERIFY_SAMPLE_HASH_TIMEOUT_S", "120"))
+        # A ORIGINAL é invariante dentro da run ⇒ o seu hash no SF1 é memoizado no mesmo cache do full-scale
+        # (`original_measure_cache`), em vez de pagar ~95 s (q1) a cada candidata. Só se memoiza SUCESSO:
+        # um estouro pode ter sido cache frio, e a candidata seguinte volta a tentar.
+        v_orig_hash = (original_measure_cache or {}).get("verify_orig_hash")
+        if not v_orig_hash:
+            v_orig_hash, _ = backend.sample_hash(raw_sql, timeout_s=v_budget, uri=verify_uri)
+            if v_orig_hash:
+                original_measure_cache = {**original_measure_cache, "verify_orig_hash": v_orig_hash}
         v_opt_hash, _ = backend.sample_hash(optimized_sql, timeout_s=v_budget, uri=verify_uri)
         if v_orig_hash and v_opt_hash:
+            sf1_adjudicated = True   # o veredito desta run vem da instância SF1, não da primária
             v_equiv = v_orig_hash == v_opt_hash
             integrity_ok = v_equiv  # timeout path: SF1 is the ONLY baseline
             if v_equiv:
@@ -590,6 +643,11 @@ def executor(state: PipelineState) -> PipelineState:
         "integrity_unverified": integrity_unverified,
         "scale_divergence": scale_divergence,  # RETIRED accept path — always False now (schema back-compat)
         "float_sensitive_sf1_only": float_sensitive_sf1,  # PROVISIONAL land: S=1 only on SF1 + `>avg/sum` predicate → scale-fragile
+        # ── R2-D1 / R2-D2 / R2-R2(c) — metadados de verificação da revisão EDBT 2027 ──────────────
+        # ⚠️ Viajam no `validation_result`, o mesmo trilho do `float_sensitive_sf1_only` acima —
+        #    o único comprovado a chegar ao disco. ⛔ Não promover a campo de topo do state sem
+        #    declarar em state.py E na lista fixa do input_router (os 3 pontos de queda).
+        **_verification_metadata(state, raw_sql, sf1_adjudicated),
         # → the full-scale ORIGINAL was mis-executed by the engine at scale; equivalence holds.
         "original_cost": original_cost,
         "optimized_cost": optimized_cost,

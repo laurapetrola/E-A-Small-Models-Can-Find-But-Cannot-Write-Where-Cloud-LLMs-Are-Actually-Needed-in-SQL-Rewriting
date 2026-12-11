@@ -1,0 +1,127 @@
+{
+  "timestamp": "2026-12-10T07:24:17.963052",
+  "query_hash": "8ebe2727407b",
+  "suggestions": [
+    "pre-filter a large table as a CTE before the join",
+    "convert an IN subquery to a semi-join",
+    "split a table join into CTE with filter",
+    "reorder joins to reduce intermediate rows"
+  ],
+  "improvement_pct": null,
+  "model": "qwen-reasoning+think+nohw+noplan+schemalink",
+  "arm": "aided",
+  "outcome": "mechanics_failed",
+  "used_fallback": true,
+  "inference_ms": 569461.9,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "38cd09ef8422",
+  "order_by_class": "lim_ord",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form",
+  "corrector_rescued": false,
+  "optimized_sql": null,
+  "reached_sql": "select i_item_id, ca_country, ca_state, ca_county, \n       round(avg(cs_quantity * 1.0), 2) agg1, \n       round(avg(cs_list_price * 1.0), 2) agg2, \n       round(avg(cs_coupon_amt * 1.0), 2) agg3, \n       round(avg(cs_sales_price * 1.0), 2) agg4, \n       round(avg(cs_net_profit * 1.0), 2) agg5, \n       round(avg(c_birth_year * 1.0), 2) agg6, \n       round(avg(cd1.cd_dep_count * 1.0), 2) agg7 \nfrom catalog_sales \njoin (select d_date_sk, d_year from date_dim where d_year = 2001) as date_dim \non cs_sold_date_sk = date_dim.d_date_sk \njoin item \non cs_item_sk = i_item_sk \njoin (select c_customer_sk, c_current_cdemo_sk, c_current_addr_sk, c_birth_month, c_birth_year \n      from customer \n      where c_birth_month in (1,3,7,11,10,4)) as customer \non cs_bill_customer_sk = customer.c_customer_sk \njoin (select cd_demo_sk, cd_gender, cd_education_status \n      from customer_demographics \n      where cd_gender = 'F' and cd_education_status = 'Primary') as cd1 \non cs_bill_cdemo_sk = cd1.cd_demo_sk \njoin (select ca_address_sk, ca_state, ca_country, ca_county \n      from customer_address \n      where ca_state in ('AL','MO','TN' ,'GA','MT','IN','CA')) as ca \non customer.c_current_addr_sk = ca.ca_address_sk \njoin (select cd_demo_sk, cd_dep_count from customer_demographics) as cd2 \non customer.c_current_cdemo_sk = cd2.cd_demo_sk \ngroup by rollup (i_item_id, ca_country, ca_state, ca_county) \norder by ca_country, ca_state, ca_county, i_item_id \nlimit 100",
+  "reasoning_trace": "<think>\nOkay, let's tackle this query optimization. First, I need to understand the original query. The user is selecting several aggregates from the catalog_sales table, joining with multiple other tables like customer_demographics, customer, customer_address, date_dim, and item. The query uses a ROLLUP on i_item_id, ca_country, ca_state, ca_county, and then orders by those fields with a limit of 100.\n\nThe main goal is to identify what's driving the cost here. Let's break down the query step by step.\n\nFirst, the joins. The query is joining catalog_sales with customer_demographics (cd1 and cd2), customer, customer_address, date_dim, and item. Each of these joins could be expensive, especially if they're not indexed properly. The ROLLUP might be causing a lot of grouping, which could be slow if there's a lot of data.\n\nLooking at the WHERE clause: there are conditions on cd1.cd_gender and cd1.cd_education_status, which are filters on the customer demographics. Also, c_birth_month is in a list of months, and d_year is 2001. The ca_state is in a list of states. These filters might be reducing the data early, but if they're not using indexes, that could be a problem.\n\nThe aggregates are on several columns, including cs_quantity, cs_list_price, etc. Casting these to decimal might be causing some overhead, but maybe that's unavoidable. The ROLLUP could be leading to a lot of intermediate grouping steps, which might be expensive.\n\nNow, considering the tables involved. The catalog_sales table has 28 million rows, which is a big table. Joining with other tables could lead to a lot of data being processed. The customer_demographics tables are joined twice (cd1 and cd2), which might be redundant. Also, the customer table is joined with customer_address, which could be another source of data.\n\nPossible optimizations:\n\n1. **Filter Early**: Apply the filters on cd1.cd_gender and cd1.cd_education_status first. Since these are specific conditions, filtering the customer_demographics table early could reduce the number of rows joined with catalog_sales. Also, the c_birth_month condition and d_year=2001 could be applied to the customer and date_dim tables respectively to reduce the data early.\n\n2. **Index on Join Columns**: Check if there are indexes on the join columns. For example, cs_sold_date_sk in catalog_sales is joined with d_date_sk in date_dim. If there's an index on d_date_sk in date_dim, that could speed up the join. Similarly, indexes on cd_demo_sk in customer_demographics, c_customer_sk in customer, etc., would help.\n\n3. **Materialize Subqueries**: The ROLLUP might be causing a lot of grouping. If the query can be restructured to first compute the necessary aggregates and then apply the ROLLUP, that might be more efficient. However, since the user can't write SQL, I need to suggest transformations that the rewrite agent can apply.\n\n4. **Avoid Redundant Joins**: The customer_demographics is joined twice (cd1 and cd2). If cd2 is not necessary, maybe that's a redundant join. But the query uses cd2 for c_current_cdemo_sk, so it's needed. However, maybe the join conditions can be optimized.\n\n5. **Limit the Data Early**: Since the final result is limited to 100 rows, maybe the query can be restructured to first filter the data as much as possible before grouping. For example, applying the ca_state filter early on customer_address could reduce the number of rows joined with customer.\n\n6. **Use of Index-Only Scans**: If the necessary columns are in the index, the database can avoid hitting the table data, which would speed up the query. Checking if the join columns and the aggregated columns are indexed could help.\n\n7. **Reorder Joins**: The order of joins might affect performance. For example, joining the filtered date_dim first with catalog_sales might be better than joining all tables at once.\n\n8. **Precompute Aggregates**: Since the query is using ROLLUP, maybe precomputing the aggregates for the necessary groupings and then applying the ROLLUP could be more efficient. However, without writing SQL, this is more about suggesting the structure.\n\nNow, considering the specific tables and columns. The catalog_sales table is the main table here, and joining with other tables could be the main cost. The ROLLUP on multiple columns might be causing a lot of grouping operations. Also, the multiple joins with customer_demographics and customer_address could be expensive.\n\nSo, the first optimization would be to apply the filters on the customer_demographics table (cd1) early, as those conditions (gender and education status) are specific. Then, applying the c_birth_month and d_year filters on their respective tables. This would reduce the number of rows joined with catalog_sales.\n\nAnother point is the join between customer and customer_address. Since the query is filtering on ca_state, maybe joining customer_address first with the ca_state condition and then joining with customer could reduce the data early.\n\nAlso, the ROLLUP might be causing the query to generate multiple groupings. If the query can be restructured to first compute the necessary aggregates and then apply the ROLLUP, that might be more efficient. However, without changing the query structure, the main focus is on reducing the data processed before grouping.\n\nSo, the optimization steps would be:\n\n1. Filter the customer_demographics table (cd1) on cd_gender and cd_education_status first to reduce the number of rows joined with catalog_sales.\n\n2. Apply the d_year=2001 filter on date_dim early to reduce the rows joined with catalog_sales.\n\n3. Filter the customer_address table on ca_state to reduce the rows joined with customer.\n\n4. Ensure that the join columns have appropriate indexes to speed up the joins.\n\n5. Consider using index-only scans if the necessary columns are indexed.\n\n6. Reorder the joins to process the most filtered tables first, reducing the data size early in the join process.\n\nEach of these steps would reduce the amount of data processed, thereby reducing the cost of the query.\n\n</think>\n\n1. **Filter Early** \u2014 TARGET: `customer_demographics.cd1` \u2014 TRANSFORMATION: Apply `cd1.cd_gender = 'F'` and `cd1.cd_education_status = 'Primary'` as a subquery to reduce rows joined with `catalog_sales`  \n2. **Filter Early** \u2014 TARGET: `date_dim` \u2014 TRANSFORMATION: Filter `d_year = 2001` on `date_dim` before joining with `catalog_sales`  \n3. **Filter Early** \u2014 TARGET: `customer_address` \u2014 TRANSFORMATION: Apply `ca_state IN ('AL','MO','TN' ,'GA','MT','IN','CA')` to reduce rows joined with `customer`  \n4. **Index-Only Scan** \u2014 TARGET: `catalog_sales.cs_sold_date_sk` \u2014 TRANSFORMATION: Ensure an index on `d_date_sk` in `date_dim` and `cs_sold_date_sk` in `catalog_sales` to enable index-only scans  \n5. **Join Reordering** \u2014 TARGET: `catalog_sales` \u2014 TRANSFORMATION: Join filtered `date_dim`, `customer_address`, and `customer_demographics` first to minimize intermediate row counts  \n6. **Avoid Redundant Joins** \u2014 TARGET: `customer_demographics.cd2` \u2014 TRANSFORMATION: Replace `c_current_cdemo_sk = cd2.cd_demo_sk` with a subquery to avoid joining the same table twice  \n7. **Limit Aggregation Scope** \u2014 TARGET: `ROLLUP (i_item_id, ca_country, ca_state, ca_county)` \u2014 TRANSFORMATION: Precompute aggregates for `ca_country` and `ca_state` first to reduce grouping overhead  \n8. **Cast Optimization** \u2014 TARGET: `cs_quantity, cs_list_price, etc.` \u2014 TRANSFORMATION: Replace `CAST(... AS DECIMAL)` with `ROUND(... * 1.0, 2)` for faster computation  \n9. **Limit Early** \u2014 TARGET: Final result \u2014 TRANSFORMATION: Apply `LIMIT 100` after grouping to reduce the number of rows processed in the final output  \n10. **Materialize Subquery** \u2014 TARGET: `c_birth_month IN (1,3,7,11,10,4)` \u2014 TRANSFORMATION: Rewrite as a subquery on `customer.c_birth_month` to avoid full table scans on `customer`",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 2569.308,
+      "optimized_ms": null,
+      "delta_ms": null,
+      "improvement_pct": null,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 937630.22,
+      "optimized": null,
+      "reduced": null
+    },
+    "integrity": {
+      "hash_match": null
+    },
+    "inference_ms": 567434.1,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 2027.8,
+    "total_inference_ms": 569461.9,
+    "writer_inference_ms": 1388029.1,
+    "writer_tokens_in": 11976,
+    "writer_tokens_out": 51443,
+    "writer_calls": 6,
+    "writer_num_ctx": 4096,
+    "writer_num_predict": 12288,
+    "writer_call_log": [
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 1889,
+        "eval_count": 12288,
+        "done_reason": "length",
+        "writer_ms": 331005.6
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 1889,
+        "eval_count": 12288,
+        "done_reason": "length",
+        "writer_ms": 333262.0
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2057,
+        "eval_count": 1089,
+        "done_reason": "stop",
+        "writer_ms": 31012.0
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 1521,
+        "eval_count": 12288,
+        "done_reason": "length",
+        "writer_ms": 326346.1
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2310,
+        "eval_count": 12288,
+        "done_reason": "length",
+        "writer_ms": 332722.2
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2310,
+        "eval_count": 1202,
+        "done_reason": "stop",
+        "writer_ms": 33681.2
+      }
+    ],
+    "writer_done_reasons": {
+      "length": 4,
+      "stop": 2
+    }
+  },
+  "errors": [
+    "Optimized query execution error: (psycopg2.errors.UndefinedColumn) column cd1.cd_dep_count does not exist\nLINE 8:        round(avg(cd1.cd_dep_count * 1.0), 2) agg7 \n                         ^\nHINT:  Perhaps you meant to reference the column \"cd2.cd_dep_count\".\n\n[SQL: SELECT * FROM (select i_item_id, ca_country, ca_state, ca_county, \n       round(avg(cs_quantity * 1.0), 2) agg1, \n       round(avg(cs_list_price * 1.0), 2) agg2, \n       round(avg(cs_coupon_amt * 1.0), 2) agg3, \n       round(avg(cs_sales_price * 1.0), 2) agg4, \n       round(avg(cs_net_profit * 1.0), 2) agg5, \n       round(avg(c_birth_year * 1.0), 2) agg6, \n       round(avg(cd1.cd_dep_count * 1.0), 2) agg7 \nfrom catalog_sales \njoin (select d_date_sk, d_year from date_dim where d_year = 2001) as date_dim \non cs_sold_date_sk = date_dim.d_date_sk \njoin item \non cs_item_sk = i_item_sk \njoin (select c_customer_sk, c_current_cdemo_sk, c_current_addr_sk, c_birth_month, c_birth_year \n      from customer \n      where c_birth_month in (1,3,7,11,10,4)) as customer \non cs_bill_customer_sk = customer.c_customer_sk \njoin (select cd_demo_sk, cd_gender, cd_education_status \n      from customer_demographics \n      where cd_gender = 'F' and cd_education_status = 'Primary') as cd1 \non cs_bill_cdemo_sk = cd1.cd_demo_sk \njoin (select ca_address_sk, ca_state, ca_country, ca_county \n      from customer_address \n      where ca_state in ('AL','MO','TN' ,'GA','MT','IN','CA')) as ca \non customer.c_current_addr_sk = ca.ca_address_sk \njoin (select cd_demo_sk, cd_dep_count from customer_demographics) as cd2 \non customer.c_current_cdemo_sk = cd2.cd_demo_sk \ngroup by rollup (i_item_id, ca_country, ca_state, ca_county) \norder by ca_country, ca_state, ca_county, i_item_id \nlimit 100) AS _s LIMIT 0]\n(Background on this error at: https://sqlalche.me/e/20/f405)",
+    "Data_Loss_Detected: numeric constant '12' from the original is missing in the rewrite \u2014 a threshold factor, multiplier, or filter value was dropped or changed. Restore the exact constant from the original (e.g. keep '* 12' in the comparison)."
+  ],
+  "strategy": "1. **Filter Early** \u2014 TARGET: `customer_demographics.cd1` \u2014 TRANSFORMATION: Apply `cd1.cd_gender = 'F'` and `cd1.cd_education_status = 'Primary'` as a subquery to reduce rows joined with `catalog_sales`  \n2. **Filter Early** \u2014 TARGET: `date_dim` \u2014 TRANSFORMATION: Filter `d_year = 2001` on `date_dim` before joining with `catalog_sales`  \n3. **Filter Early** \u2014 TARGET: `customer_address` \u2014 TRANSFORMATION: Apply `ca_state IN ('AL','MO','TN' ,'GA','MT','IN','CA')` to reduce rows joined with `customer`  \n4. **Index-Only Scan** \u2014 TARGET: `catalog_sales.cs_sold_date_sk` \u2014 TRANSFORMATION: Ensure an index on `d_date_sk` in `date_dim` and `cs_sold_date_sk` in `catalog_sales` to enable index-only scans  \n5. **Join Reordering** \u2014 TARGET: `catalog_sales` \u2014 TRANSFORMATION: Join filtered `date_dim`, `customer_address`, and `customer_demographics` first to minimize intermediate row counts  \n6. **Avoid Redundant Joins** \u2014 TARGET: `customer_demographics.cd2` \u2014 TRANSFORMATION: Replace `c_current_cdemo_sk = cd2.cd_demo_sk` with a subquery to avoid joining the same table twice  \n7. **Limit Aggregation Scope** \u2014 TARGET: `ROLLUP (i_item_id, ca_country, ca_state, ca_county)` \u2014 TRANSFORMATION: Precompute aggregates for `ca_country` and `ca_state` first to reduce grouping overhead  \n8. **Cast Optimization** \u2014 TARGET: `cs_quantity, cs_list_price, etc.` \u2014 TRANSFORMATION: Replace `CAST(... AS DECIMAL)` with `ROUND(... * 1.0, 2)` for faster computation  \n9. **Limit Early** \u2014 TARGET: Final result \u2014 TRANSFORMATION: Apply `LIMIT 100` after grouping to reduce the number of rows processed in the final output  \n10. **Materialize Subquery** \u2014 TARGET: `c_birth_month IN (1,3,7,11,10,4)` \u2014 TRANSFORMATION: Rewrite as a subquery on `customer.c_birth_month` to avoid full table scans on `customer`",
+  "writer": "local:qwen3:8b+think",
+  "strategy_attempts": 3,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe strategy asked for Cast Optimization (replacing CAST with ROUND(... * 1.0, 2)), and the rewrite applied this technique."
+  },
+  "raw_sql": "select i_item_id, ca_country, ca_state, ca_county, avg( cast(cs_quantity as decimal(12,2))) agg1, avg( cast(cs_list_price as decimal(12,2))) agg2, avg( cast(cs_coupon_amt as decimal(12,2))) agg3, avg( cast(cs_sales_price as decimal(12,2))) agg4, avg( cast(cs_net_profit as decimal(12,2))) agg5, avg( cast(c_birth_year as decimal(12,2))) agg6, avg( cast(cd1.cd_dep_count as decimal(12,2))) agg7 from catalog_sales, customer_demographics cd1, customer_demographics cd2, customer, customer_address, date_dim, item where cs_sold_date_sk = d_date_sk and cs_item_sk = i_item_sk and cs_bill_cdemo_sk = cd1.cd_demo_sk and cs_bill_customer_sk = c_customer_sk and cd1.cd_gender = 'F' and cd1.cd_education_status = 'Primary' and c_current_cdemo_sk = cd2.cd_demo_sk and c_current_addr_sk = ca_address_sk and c_birth_month in (1,3,7,11,10,4) and d_year = 2001 and ca_state in ('AL','MO','TN' ,'GA','MT','IN','CA') group by rollup (i_item_id, ca_country, ca_state, ca_county) order by ca_country, ca_state, ca_county, i_item_id limit 100"
+}

@@ -193,5 +193,62 @@ def t6():
           "**US$ 0.03-0.13 per query**.")
 
 
+def t7():
+    """T7 - S=1 adjudicated at full scale vs. on the SF1 fallback instance (reviewer request R2-D2).
+
+    `perf_scale` cannot be used: it is None in all 487 accepted runs (the field is computed in the node
+    but not persisted). The split is therefore derived from two recorded signals:
+      1. `original_floor_ms` present: the full-scale original did not finish within budget, which is
+         exactly the condition under which the executor adjudicates equivalence on SF1;
+      2. `float_sensitive_sf1_only`: S=1 established only on SF1 for a query that filters on a
+         floating-point aggregate threshold (provisional, scale-fragile).
+    The two sets overlap: report their UNION as "depends on SF1", never their sum.
+    """
+    print("\n\n## T7 - S=1 AT FULL SCALE vs. SF1 FALLBACK  (R2-D2)\n")
+    tot = collections.Counter()
+    rows = []
+    for store, (cod, arm, ds, eng, finder, writer) in ROTULO.items():
+        n_land = n_floor = n_float = n_sf1 = 0
+        qs_float = set()
+        for f in glob.glob(f".cache/suggestions_{store}/*.json"):
+            try:
+                r = json.load(open(f))
+            except Exception:
+                continue
+            fl = FILTRO.get(store)
+            if fl and fl not in str(r.get("model")):
+                continue
+            if r.get("outcome") != "rewrite_correct":
+                continue
+            n_land += 1
+            e = ((r.get("metrics") or {}).get("execution_time") or {}) or {}
+            floor = bool(e.get("original_floor_ms"))
+            flt = bool(r.get("float_sensitive_sf1_only"))
+            n_floor += floor
+            n_float += flt
+            n_sf1 += (floor or flt)          # union, not sum
+            if flt:
+                qs_float.add(r.get("query_hash"))
+            tot["lands"] += 1
+            tot["floor"] += floor
+            tot["float"] += flt
+            tot["sf1"] += (floor or flt)
+        if not n_land:
+            continue
+        rows.append((cod, finder, n_land, n_land - n_sf1, n_floor, n_float, len(qs_float)))
+    print("| cell | FIND | accepted | SF20 direct | SF1 (original without baseline) | "
+          "float-sensitive (provisional) | float queries |")
+    print("|---|---|---|---|---|---|---|")
+    for cod, finder, n_land, direct, n_floor, n_float, q_float in rows:
+        print(f"| `{cod}` | {finder} | {n_land} | **{direct}** | "
+              f"{n_floor or '-'} | {n_float or '-'} | {q_float or '-'} |")
+    print(f"| **TOTAL** | | **{tot['lands']}** | **{tot['lands']-tot['sf1']}** | "
+          f"**{tot['floor']}** | **{tot['float']}** | |")
+    print(f"\n> {tot['lands']-tot['sf1']} of {tot['lands']} accepted runs "
+          f"({100*(tot['lands']-tot['sf1'])/tot['lands']:.0f}%) have S=1 established at full scale. "
+          f"{tot['sf1']} depend on SF1: {tot['floor']} because the original did not finish at full scale, "
+          f"{tot['float']} flagged float-sensitive; the sets overlap (union = {tot['sf1']}).")
+
+
 if __name__ == "__main__":
-    main(); t2(); t3(); t4(); t6()
+    main(); t2(); t3(); t4(); t6(); t7()

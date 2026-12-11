@@ -1,0 +1,73 @@
+{
+  "timestamp": "2026-12-05T06:52:53.866396",
+  "query_hash": "eb7eda172416",
+  "suggestions": [
+    "pre-filter a large table as a CTE before the join",
+    "reorder joins to reduce intermediate rows",
+    "convert aggregate functions to pre-aggregated sums and counts",
+    "convert aggregate functions to SUM and COUNT for later division",
+    "use CTEs to filter tables before joining",
+    "convert an IN subquery to a semi-join"
+  ],
+  "improvement_pct": -2945.46,
+  "model": "qwen-reasoning+think+nohw+noplan",
+  "arm": "aided",
+  "outcome": "no_gain",
+  "used_fallback": true,
+  "inference_ms": 6105.4,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF1_fallback",
+  "paired_strategy_id": "e9b7899449ae",
+  "order_by_class": "lim_ord",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form",
+  "corrector_rescued": false,
+  "optimized_sql": null,
+  "reached_sql": "WITH ss_agg AS (\n    SELECT\n        ss_item_sk,\n        ss_store_sk,\n        ss_cdemo_sk,\n        ss_sold_date_sk,\n        SUM(ss_quantity) AS sum_qty,\n        COUNT(ss_quantity) AS cnt_qty,\n        SUM(ss_list_price) AS sum_lp,\n        COUNT(ss_list_price) AS cnt_lp,\n        SUM(ss_coupon_amt) AS sum_cpn,\n        COUNT(ss_coupon_amt) AS cnt_cpn,\n        SUM(ss_sales_price) AS sum_sp,\n        COUNT(ss_sales_price) AS cnt_sp\n    FROM store_sales\n    GROUP BY ss_item_sk, ss_store_sk, ss_cdemo_sk, ss_sold_date_sk\n),\nbase AS (\n    SELECT\n        i.i_item_id,\n        s.s_state,\n        SUM(ss_agg.sum_qty) AS sum_qty,\n        SUM(ss_agg.cnt_qty) AS cnt_qty,\n        SUM(ss_agg.sum_lp) AS sum_lp,\n        SUM(ss_agg.cnt_lp) AS cnt_lp,\n        SUM(ss_agg.sum_cpn) AS sum_cpn,\n        SUM(ss_agg.cnt_cpn) AS cnt_cpn,\n        SUM(ss_agg.sum_sp) AS sum_sp,\n        SUM(ss_agg.cnt_sp) AS cnt_sp\n    FROM ss_agg\n    JOIN store s ON ss_agg.ss_store_sk = s.s_store_sk\n    JOIN date_dim d ON ss_agg.ss_sold_date_sk = d.d_date_sk\n    JOIN customer_demographics cd ON ss_agg.ss_cdemo_sk = cd.cd_demo_sk\n    JOIN item i ON ss_agg.ss_item_sk = i.i_item_sk\n    WHERE s.s_state IN ('TN','TN','TN','TN','TN','TN')\n      AND d.d_year = 1999\n      AND cd.cd_gender = 'M'\n      AND cd.cd_marital_status = 'W'\n      AND cd.cd_education_status = 'Secondary'\n    GROUP BY i.i_item_id, s.s_state\n)\nSELECT\n    i_item_id,\n    s_state,\n    grouping(s_state) AS g_state,\n    SUM(sum_qty)::numeric / NULLIF(SUM(cnt_qty), 0) AS agg1,\n    SUM(sum_lp) / NULLIF(SUM(cnt_lp), 0) AS agg2,\n    SUM(sum_cpn) / NULLIF(SUM(cnt_cpn), 0) AS agg3,\n    SUM(sum_sp) / NULLIF(SUM(cnt_sp), 0) AS agg4\nFROM base\nGROUP BY ROLLUP(i_item_id, s_state)\nORDER BY i_item_id, s_state\nLIMIT 100",
+  "reasoning_trace": "[fixed strategy \u2014 FIND bypassed (uninformed-writer control, R2-D3)]",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 4370.585,
+      "optimized_ms": 133104.458,
+      "delta_ms": -128733.873,
+      "improvement_pct": -2945.46,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 81298.16,
+      "optimized": 7770333.74,
+      "reduced": false
+    },
+    "integrity": {
+      "hash_match": true
+    },
+    "inference_ms": 99.8,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 6005.6,
+    "total_inference_ms": 6105.4,
+    "writer_inference_ms": 728311.1,
+    "writer_tokens_in": 8712,
+    "writer_tokens_out": 171303,
+    "writer_calls": 6
+  },
+  "errors": [
+    "Significant cost increase: original=81298.16 \u2192 optimized=7770333.74 (+9457.8%)",
+    "Execution time regression: 4370.585ms \u2192 133104.458ms"
+  ],
+  "strategy": "1. **Pre-filter Store Table** \u2014 TARGET: `store.s_state` \u2014 TRANSFORMATION: Filter the `store` table to `s_state = 'TN'` first, reducing the join size with `store_sales` before applying other filters.  \n2. **Index on Composite Join Key** \u2014 TARGET: `store_sales.ss_store_sk` \u2014 TRANSFORMATION: Create a composite index on `(ss_store_sk, ss_cdemo_sk, ss_item_sk)` to accelerate joins with pre-filtered `store` and `customer_demographics`.  \n3. **Early Aggregation with ROLLUP** \u2014 TARGET: `store_sales` \u2014 TRANSFORMATION: Restructure the query to compute base aggregates for `i_item_id` and `s_state` first, then apply `ROLLUP` to minimize intermediate result sets.  \n4. **Index on Grouping Columns** \u2014 TARGET: `store.s_state`, `item.i_item_id` \u2014 TRANSFORMATION: Add indexes on `s_state` and `i_item_id` to optimize the `ROLLUP` grouping and filtering.  \n5. **Limit Intermediate Joins** \u2014 TARGET: `date_dim` \u2014 TRANSFORMATION: Filter `date_dim` to `d_year = 1999` early to reduce the number of rows joined with `store_sales`.",
+  "writer": "cloud:deepseek-v4-flash",
+  "strategy_attempts": 3,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe strategy's main technique was **Early Aggregation with ROLLUP**, and the rewrite applies this by restructuring the query to compute base aggregates first using a CTE (`ss_agg`) and then"
+  },
+  "raw_sql": "select i_item_id, s_state, grouping(s_state) g_state, avg(ss_quantity) agg1, avg(ss_list_price) agg2, avg(ss_coupon_amt) agg3, avg(ss_sales_price) agg4 from store_sales, customer_demographics, date_dim, store, item where ss_sold_date_sk = d_date_sk and ss_item_sk = i_item_sk and ss_store_sk = s_store_sk and ss_cdemo_sk = cd_demo_sk and cd_gender = 'M' and cd_marital_status = 'W' and cd_education_status = 'Secondary' and d_year = 1999 and s_state in ('TN','TN', 'TN', 'TN', 'TN', 'TN') group by rollup (i_item_id, s_state) order by i_item_id ,s_state limit 100"
+}

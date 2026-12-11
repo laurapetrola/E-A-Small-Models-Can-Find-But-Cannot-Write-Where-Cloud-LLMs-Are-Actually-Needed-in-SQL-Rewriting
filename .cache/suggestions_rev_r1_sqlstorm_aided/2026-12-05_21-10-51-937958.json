@@ -1,0 +1,78 @@
+{
+  "timestamp": "2026-12-05T21:10:51.937923",
+  "query_hash": "fcaf58e2031e",
+  "suggestions": [
+    "materialize intermediate result sets",
+    "join filtered items early in the query",
+    "reorder joins to reduce intermediate rows",
+    "materialize CTEs",
+    "precompute COALESCE in subquery",
+    "rename CTE output columns for clarity",
+    "materialize CTEs to avoid recomputation",
+    "precompute COALESCE expressions in a CTE",
+    "reorder columns to match final output",
+    "pre-filter a large table as a CTE before the join",
+    "move filtering to CTE before joins"
+  ],
+  "improvement_pct": -9.41,
+  "model": "qwen-reasoning+think+nohw+noplan",
+  "arm": "aided",
+  "outcome": "no_gain",
+  "used_fallback": true,
+  "inference_ms": 165406.6,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "a2c3f34c01ef",
+  "order_by_class": "nolimit",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form",
+  "corrector_rescued": false,
+  "optimized_sql": null,
+  "reached_sql": "WITH FilteredItems AS MATERIALIZED (\n    SELECT\n        i.i_item_sk,\n        i.i_item_id,\n        i.i_current_price,\n        CASE\n            WHEN i.i_current_price > 100 THEN 'Premium'\n            WHEN i.i_current_price <= 100 AND i.i_current_price > 50 THEN 'Mid-range'\n            ELSE 'Budget'\n        END AS price_category\n    FROM item i\n    WHERE (i.i_formulation IS NULL OR i.i_formulation LIKE '%gel%')\n      AND (i.i_size != 'small' OR i.i_color = 'red')\n),\nRankedSales AS (\n    SELECT \n        ws_item_sk, \n        SUM(ws_sales_price) AS total_sales,\n        RANK() OVER (PARTITION BY ws_item_sk ORDER BY SUM(ws_sales_price) DESC) AS sales_rank\n    FROM \n        web_sales\n    GROUP BY \n        ws_item_sk\n), \nCustomerReturns AS (\n    SELECT\n        wr_item_sk,\n        SUM(wr_return_quantity) AS total_returns\n    FROM\n        web_returns\n    GROUP BY\n        wr_item_sk\n), \nDetailedSales AS MATERIALIZED (\n    SELECT \n        cs.cs_item_sk,\n        cs.cs_ext_sales_price,\n        cs.cs_ext_discount_amt,\n        cs.cs_net_profit,\n        (cs.cs_ext_sales_price - cs.cs_ext_discount_amt) AS net_sales\n    FROM \n        catalog_sales cs\n    JOIN date_dim dd ON cs.cs_sold_date_sk = dd.d_date_sk\n    JOIN FilteredItems fi ON cs.cs_item_sk = fi.i_item_sk\n    WHERE \n        dd.d_year = 2023\n)\nSELECT \n    fi.i_item_id,\n    COALESCE(r.total_sales, 0) AS total_web_sales,\n    COALESCE(rt.total_returns, 0) AS total_web_returns,\n    COALESCE(d.net_sales, 0) AS total_catalog_net_sales,\n    d.cs_ext_sales_price AS total_sales_tax,\n    CASE \n        WHEN COALESCE(r.total_sales, 0) > 0 THEN \n            (COALESCE(d.cs_net_profit, 0) / COALESCE(r.total_sales, 0)) * 100 \n        ELSE 0 \n    END AS profit_margin_percentage,\n    ROW_NUMBER() OVER (PARTITION BY fi.i_item_id ORDER BY fi.i_current_price DESC) AS price_rank,\n    fi.price_category\nFROM \n    FilteredItems fi\nLEFT JOIN \n    RankedSales r ON fi.i_item_sk = r.ws_item_sk\nLEFT JOIN \n    CustomerReturns rt ON fi.i_item_sk = rt.wr_item_sk\nLEFT JOIN \n    DetailedSales d ON fi.i_item_sk = d.cs_item_sk\nORDER BY \n    profit_margin_percentage DESC NULLS LAST",
+  "reasoning_trace": "<think>\nOkay, let's take a look at the original query and the previous strategies that didn't work. The user wants a different optimization approach. \n\nFirst, the query has three CTEs: RankedSales, CustomerReturns, and DetailedSales. Then it joins these with the item table. The main SELECT involves several COALESCE functions and a CASE statement for price category. \n\nThe previous strategies focused on filtering the item table early, adding indexes, materializing CTEs, and precomputing profit margin. Now, I need to think of another technique. \n\nLooking at the joins, the DetailedSales CTE has a subquery in the WHERE clause for the date filter. That subquery might be causing a lot of overhead. Maybe rewriting that subquery as a JOIN could help. Instead of using a subquery in the IN clause, joining with date_dim directly might allow the optimizer to use indexes more effectively. \n\nAlso, the DetailedSales CTE is filtering catalog_sales where cs_sold_date_sk is in a specific date range. If there's an index on cs_sold_date_sk, that could speed up the filter. But the previous strategy already mentioned that. \n\nAnother thing: the price category calculation uses i_current_price, i_formulation, i_size, and i_color. Maybe creating a functional index on the price category expression could help, but the previous strategy suggested a composite index. However, since the price category is a CASE statement, an index might not be straightforward. \n\nWait, the main query has a CASE statement for price_category. If that's a common filter or sort, maybe precomputing that in a CTE or materialized view could help. But the previous strategy already mentioned precomputing profit margin. \n\nLooking at the joins again: the DetailedSales CTE is joined with item on cs_item_sk. If the DetailedSales CTE is large, joining it with item could be expensive. Maybe filtering the DetailedSales CTE further based on the item's conditions could reduce the rows. \n\nWait, the WHERE clause in the main query has conditions on i_formulation, i_size, and i_color. These are also present in the DetailedSales CTE's join. Maybe pushing those conditions into the DetailedSales CTE's WHERE clause could reduce the number of rows early. \n\nAlternatively, the subquery in the DetailedSales CTE's WHERE clause is selecting d_date_sk from date_dim where d_year = 2023. That's a static condition, so maybe replacing that subquery with a JOIN to date_dim would allow the optimizer to use an index on date_dim.d_year. \n\nYes, that's a good point. The current subquery in the DetailedSales CTE's WHERE clause is a simple filter on d_year = 2023. By rewriting that as a JOIN with date_dim, the query can leverage an index on date_dim.d_year, which might speed up the filtering. \n\nSo the optimization strategy here would be to rewrite the subquery in the DetailedSales CTE's WHERE clause as a JOIN with date_dim, allowing the use of an index on date_dim.d_year. This would reduce the cost of filtering the cs_sold_date_sk values.\n\n</think>\n\n1. **Rewrite Subquery as JOIN for Date Filter** \u2014 TARGET: `date_dim.d_date_sk` in `DetailedSales` CTE's `WHERE` clause \u2014 TRANSFORMATION: Replace the subquery `(SELECT d_date_sk FROM date_dim WHERE d_year = 2023)` with a JOIN to `date_dim`, enabling index usage on `d_year` and avoiding repeated subquery evaluation.  \n2. **Precompute Price Category in CTE** \u2014 TARGET: `i_current_price`, `i_formulation`, `i_size`, `i_color` in main query \u2014 TRANSFORMATION: Add a derived CTE to precompute `price_category` using a CASE expression, reducing redundant calculations in the final SELECT.  \n3. **Index on `cs_sold_date_sk` for DetailedSales** \u2014 TARGET: `catalog_sales.cs_sold_date_sk` \u2014 TRANSFORMATION: Create a B-tree index on `cs_sold_date_sk` to accelerate the date filter in the `DetailedSales` CTE.  \n4. **Filter Item Table Early with Date-Related Conditions** \u2014 TARGET: `item` table's `i_formulation`, `i_size`, `i_color` \u2014 TRANSFORMATION: Incorporate the `i_formulation LIKE '%gel%'` and `i_size != 'small'` conditions into the `DetailedSales` CTE's JOIN to reduce row counts before aggregation.  \n5. **Materialize DetailedSales CTE** \u2014 TARGET: `catalog_sales` with date filter \u2014 TRANSFORMATION: Materialize the `DetailedSales` CTE into a temporary table to avoid repeated computation of `cs_ext_sales_price` and `cs_net_profit` during joins.",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 2176.596,
+      "optimized_ms": 2381.383,
+      "delta_ms": -204.787,
+      "improvement_pct": -9.41,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 697379.69,
+      "optimized": 2195548.31,
+      "reduced": false
+    },
+    "integrity": {
+      "hash_match": true
+    },
+    "inference_ms": 159789.6,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 5617.0,
+    "total_inference_ms": 165406.6,
+    "writer_inference_ms": 288571.3,
+    "writer_tokens_in": 13851,
+    "writer_tokens_out": 70511,
+    "writer_calls": 6
+  },
+  "errors": [
+    "Significant cost increase: original=697379.69 \u2192 optimized=2195548.31 (+214.8%)",
+    "Execution time regression: 2176.596ms \u2192 2381.383ms\nHint: the CTE on 'FilteredItems' materialized rows using a LIKE filter with a leading or trailing '%' \u2014 this pattern is non-sargable (no B-tree index covers it). The full table scan happens inside the CTE regardless of join order. Instead of pre-filtering with a CTE, arrive at 'FilteredItems' late in the explicit JOIN chain and apply the LIKE condition in the ON clause \u2014 the join itself may filter more rows before reaching this table."
+  ],
+  "strategy": "1. **Rewrite Subquery as JOIN for Date Filter** \u2014 TARGET: `date_dim.d_date_sk` in `DetailedSales` CTE's `WHERE` clause \u2014 TRANSFORMATION: Replace the subquery `(SELECT d_date_sk FROM date_dim WHERE d_year = 2023)` with a JOIN to `date_dim`, enabling index usage on `d_year` and avoiding repeated subquery evaluation.  \n2. **Precompute Price Category in CTE** \u2014 TARGET: `i_current_price`, `i_formulation`, `i_size`, `i_color` in main query \u2014 TRANSFORMATION: Add a derived CTE to precompute `price_category` using a CASE expression, reducing redundant calculations in the final SELECT.  \n3. **Index on `cs_sold_date_sk` for DetailedSales** \u2014 TARGET: `catalog_sales.cs_sold_date_sk` \u2014 TRANSFORMATION: Create a B-tree index on `cs_sold_date_sk` to accelerate the date filter in the `DetailedSales` CTE.  \n4. **Filter Item Table Early with Date-Related Conditions** \u2014 TARGET: `item` table's `i_formulation`, `i_size`, `i_color` \u2014 TRANSFORMATION: Incorporate the `i_formulation LIKE '%gel%'` and `i_size != 'small'` conditions into the `DetailedSales` CTE's JOIN to reduce row counts before aggregation.  \n5. **Materialize DetailedSales CTE** \u2014 TARGET: `catalog_sales` with date filter \u2014 TRANSFORMATION: Materialize the `DetailedSales` CTE into a temporary table to avoid repeated computation of `cs_ext_sales_price` and `cs_net_profit` during joins.",
+  "writer": "cloud:deepseek-v4-flash",
+  "strategy_attempts": 3,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe strategy's main technique was to filter the item table early with date-related conditions (i_formulation, i_size, i_color) in the DetailedSales CTE's JOIN. The rewrite incorporated thes"
+  },
+  "raw_sql": "WITH RankedSales AS (\n    SELECT \n        ws_item_sk, \n        SUM(ws_sales_price) AS total_sales,\n        RANK() OVER (PARTITION BY ws_item_sk ORDER BY SUM(ws_sales_price) DESC) AS sales_rank\n    FROM \n        web_sales\n    GROUP BY \n        ws_item_sk\n), \nCustomerReturns AS (\n    SELECT\n        wr_item_sk,\n        SUM(wr_return_quantity) AS total_returns\n    FROM\n        web_returns\n    GROUP BY\n        wr_item_sk\n), \nDetailedSales AS (\n    SELECT \n        cs_item_sk,\n        cs_ext_sales_price,\n        cs_ext_discount_amt,\n        cs_net_profit,\n        (cs_ext_sales_price - cs_ext_discount_amt) AS net_sales\n    FROM \n        catalog_sales\n    WHERE \n        cs_sold_date_sk IN (SELECT d_date_sk FROM date_dim WHERE d_year = 2023)\n)\nSELECT \n    i.i_item_id,\n    COALESCE(r.total_sales, 0) AS total_web_sales,\n    COALESCE(rt.total_returns, 0) AS total_web_returns,\n    COALESCE(d.net_sales, 0) AS total_catalog_net_sales,\n    d.cs_ext_sales_price AS total_sales_tax,\n    CASE \n        WHEN COALESCE(r.total_sales, 0) > 0 THEN \n            (COALESCE(d.cs_net_profit, 0) / COALESCE(r.total_sales, 0)) * 100 \n        ELSE 0 \n    END AS profit_margin_percentage,\n    ROW_NUMBER() OVER (PARTITION BY i.i_item_id ORDER BY i.i_current_price DESC) AS price_rank,\n    CASE \n        WHEN i.i_current_price > 100 THEN 'Premium'\n        WHEN i.i_current_price <= 100 AND i.i_current_price > 50 THEN 'Mid-range'\n        ELSE 'Budget'\n    END AS price_category\nFROM \n    item i\nLEFT JOIN \n    RankedSales r ON i.i_item_sk = r.ws_item_sk\nLEFT JOIN \n    CustomerReturns rt ON i.i_item_sk = rt.wr_item_sk\nLEFT JOIN \n    DetailedSales d ON i.i_item_sk = d.cs_item_sk\nWHERE \n    (i.i_formulation IS NULL OR i.i_formulation LIKE '%gel%')\n    AND (i.i_size != 'small' OR i.i_color = 'red')\nORDER BY \n    profit_margin_percentage DESC NULLS LAST"
+}

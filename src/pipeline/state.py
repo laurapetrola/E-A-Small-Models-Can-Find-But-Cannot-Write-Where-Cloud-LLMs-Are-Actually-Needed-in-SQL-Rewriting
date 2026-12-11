@@ -15,6 +15,10 @@ class PipelineState(TypedDict):
     validation_result: NotRequired[dict]
     approved: NotRequired[bool]
     hw_override: NotRequired[dict]  # optional: inject hardware hints for controlled experiments
+    # R2-D3 (revisão EDBT 2027): σ fixo POR PEDIDO (braço pareado: reexecuta o σ gravado de cada run da C1).
+    # ⛔ TEM de estar declarado — o LangGraph descarta chaves fora do schema e o architect chamaria o FIND
+    #    real em silêncio, transformando o braço pareado numa C1 nova sem ninguém ver.
+    fixed_strategy: NotRequired[str | None]
     retry_attempts: NotRequired[int]      # quality-based retries (separate from error reflection)
     corrector_attempts: NotRequired[int]  # code-model SQL repairs this run (class-b fallback, env-gated CORRECTOR_ENABLED)
     retry_hint: NotRequired[str | None]   # set by executor when approved but improvement is weak
@@ -32,6 +36,7 @@ class PipelineState(TypedDict):
     writer_tokens_in: NotRequired[int]        # cumulative prompt tokens billed to the writer
     writer_tokens_out: NotRequired[int]       # cumulative completion tokens billed to the writer
     writer_calls: NotRequired[int]            # number of writer API calls (tokens/call is the per-call cost)
+    writer_call_log: NotRequired[list[dict]]  # R2-D4: per-call prompt_eval_count / eval_count / done_reason (Ollama)
     suggestions: NotRequired[list[str]]   # advisory observations from the LLM, accumulated across all attempts
     used_fallback: NotRequired[bool]      # True if the rewrite came from the free-form path (no decomposed structure)
     original_measure_cache: NotRequired[dict]  # memoized {hash, err, explain} of the ORIGINAL — invariant across reflection attempts, computed once per run

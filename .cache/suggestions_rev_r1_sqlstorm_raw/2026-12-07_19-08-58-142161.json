@@ -1,0 +1,68 @@
+{
+  "timestamp": "2026-12-07T19:08:58.142127",
+  "query_hash": "38494378bf5e",
+  "suggestions": [
+    "pre-filter a large table as a CTE before the join",
+    "move filter conditions into CTE definitions",
+    "filter in CTE instead of WHERE clause"
+  ],
+  "improvement_pct": -0.28,
+  "model": "qwen-reasoning+think+nohw+noplan",
+  "arm": "raw",
+  "outcome": "equivalence_failed_semantic",
+  "used_fallback": true,
+  "inference_ms": 615679.1,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": null,
+  "order_by_class": "nolimit",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form",
+  "corrector_rescued": false,
+  "optimized_sql": null,
+  "reached_sql": "WITH RankedAddresses AS (SELECT ca_address_id, ca_city, ca_state, ca_zip, ROW_NUMBER() OVER (PARTITION BY ca_city ORDER BY ca_address_id) AS address_rank FROM customer_address WHERE NOT ca_city IS NULL AND ca_state = 'CA' AND ca_zip LIKE '9%'), ValidDates AS (SELECT d_date_sk FROM date_dim WHERE d_year = 2001), AggregatedSales AS (SELECT ws_ship_date_sk, SUM(ws_sales_price) AS total_sales, COUNT(ws_order_number) AS total_orders FROM web_sales WHERE ws_ship_date_sk IN (SELECT d_date_sk FROM ValidDates) GROUP BY ws_ship_date_sk), CustomerDemographics AS (SELECT cd_gender, cd_marital_status, AVG(cd_purchase_estimate) AS avg_purchase_estimate FROM customer_demographics WHERE cd_gender = 'F' GROUP BY cd_gender, cd_marital_status) SELECT ra.ca_address_id, ra.ca_city, ra.ca_zip, asales.total_sales, asales.total_orders, cdemo.avg_purchase_estimate FROM RankedAddresses AS ra JOIN AggregatedSales AS asales ON ra.address_rank = 1 JOIN CustomerDemographics AS cdemo ON cdemo.cd_gender = 'F' ORDER BY asales.total_sales DESC, ra.ca_city",
+  "reasoning_trace": "<think>\nOkay, let's look at the original query and see where I can optimize it. The user wants the same result but faster. \n\nFirst, the query has three CTEs: RankedAddresses, AggregatedSales, and CustomerDemographics. The main SELECT joins these CTEs. \n\nLooking at the RankedAddresses CTE, it's using a ROW_NUMBER() partitioned by ca_city. Then, the main query joins AggregatedSales on address_rank = 1. Wait, AggregatedSales doesn't have a direct link to RankedAddresses. Maybe that's a problem. The join condition is ra.address_rank = 1, but AggregatedSales is grouped by ws_ship_date_sk. How does that connect? Oh, maybe the original query is trying to get the top address in each city, but the join with AggregatedSales is based on address_rank, which doesn't relate to the sales data. That seems off. \n\nWait, the original query's JOIN between RankedAddresses and AggregatedSales is on ra.address_rank = 1. But AggregatedSales has ws_ship_date_sk. There's no column in AggregatedSales that connects to address_rank. That can't be right. Maybe that's a mistake in the original query. But the user says the rewrite must return the same rows, so I can't change the logic. \n\nWait, maybe the original query is incorrect, but the user wants to optimize it as is. So I have to work with that. \n\nLooking at the AggregatedSales CTE, the WHERE clause uses a subquery that selects d_date_sk from date_dim where d_year = 2001. That subquery might be expensive if it's executed multiple times. Maybe I can rewrite that as a CTE or a derived table to avoid repeated execution. \n\nIn the previous attempts, the user tried moving the ca_zip LIKE '9%' into the RankedAddresses CTE. That could reduce the number of rows in RankedAddresses, which might help. But in the second attempt, they also moved the cd_gender = 'F' into the CustomerDemographics CTE. That's a good optimization because filtering early reduces the data processed. \n\nWait, in the original query, the CustomerDemographics CTE groups by cd_gender and cd_marital_status, then the main query joins on cdemo.cd_gender = 'F'. If I can filter the CustomerDemographics CTE to only include 'F' gender, that would reduce the rows and make the join faster. \n\nAlso, the AggregatedSales CTE's subquery for date_dim might be a repeated subquery. If I can materialize that as a CTE or a derived table, it might help. \n\nAnother thing: the main query's WHERE clause has ra.ca_zip LIKE '9%'. If I can push that filter into the RankedAddresses CTE, it would reduce the data early. \n\nIn the second attempt, they tried moving ca_zip LIKE '9%' into RankedAddresses, but the WHERE clause still has it. Wait, no, in the second attempt, the WHERE clause in the main query is still there. Wait, no, in the second attempt, the RankedAddresses CTE includes ca_zip LIKE '9%', and the main query's WHERE is ra.ca_zip LIKE '9%'. That's redundant. So removing the main query's WHERE clause and keeping it in the CTE would be better. \n\nSo, the main query's WHERE ra.ca_zip LIKE '9%' is redundant if the RankedAddresses already has that filter. So removing that from the main query's WHERE would save some processing. \n\nAlso, in the CustomerDemographics CTE, the original query has a GROUP BY on cd_gender and cd_marital_status, but the main query joins on cdemo.cd_gender = 'F'. If I can filter the CustomerDemographics CTE to only include 'F' gender, then the GROUP BY can be on cd_marital_status, which might be more efficient. \n\nSo, putting it all together, the optimized query would:\n\n1. Move the ca_zip LIKE '9%' filter into the RankedAddresses CTE to reduce the data early.\n2. Filter the CustomerDemographics CTE to only include 'F' gender, then group by marital status.\n3. Ensure that the AggregatedSales CTE's subquery is optimized, maybe by using a CTE or derived table to avoid repeated execution.\n\nWait, the AggregatedSales CTE's WHERE clause is ws_ship_date_sk IN (SELECT d_date_sk FROM date_dim WHERE d_year = 2001). That subquery could be materialized as a CTE to avoid repeated execution. \n\nSo, creating a CTE called ValidDates that selects d_date_sk from date_dim where d_year = 2001, then using that in AggregatedSales. That way, the subquery is executed once. \n\nPutting all these together, the optimized query would have:\n\n- RankedAddresses with ca_zip filter.\n- ValidDates CTE for the date subquery.\n- AggregatedSales using ValidDates.\n- CustomerDemographics filtered to 'F' gender.\n\nThis should reduce the data processed in each CTE and avoid repeated subquery execution, leading to faster performance.\n\n</think>\n\nWITH RankedAddresses AS (\n    SELECT \n        ca_address_id,\n        ca_city,\n        ca_state,\n        ca_zip,\n        ROW_NUMBER() OVER (PARTITION BY ca_city ORDER BY ca_address_id) AS address_rank\n    FROM \n        customer_address\n    WHERE \n        ca_city IS NOT NULL \n        AND ca_state = 'CA'\n        AND ca_zip LIKE '9%'\n),\nValidDates AS (\n    SELECT \n        d_date_sk\n    FROM \n        date_dim\n    WHERE \n        d_year = 2001\n),\nAggregatedSales AS (\n    SELECT \n        ws_ship_date_sk,\n        SUM(ws_sales_price) AS total_sales,\n        COUNT(ws_order_number) AS total_orders\n    FROM \n        web_sales\n    WHERE \n        ws_ship_date_sk IN (SELECT d_date_sk FROM ValidDates)\n    GROUP BY \n        ws_ship_date_sk\n),\nCustomerDemographics AS (\n    SELECT \n        cd_gender,\n        cd_marital_status,\n        AVG(cd_purchase_estimate) AS avg_purchase_estimate\n    FROM \n        customer_demographics\n    WHERE \n        cd_gender = 'F'\n    GROUP BY \n        cd_gender, cd_marital_status\n)\nSELECT \n    ra.ca_address_id,\n    ra.ca_city,\n    ra.ca_zip,\n    asales.total_sales,\n    asales.total_orders,\n    cdemo.avg_purchase_estimate\nFROM \n    RankedAddresses ra\nJOIN \n    AggregatedSales asales ON ra.address_rank = 1\nJOIN \n    CustomerDemographics cdemo ON cdemo.cd_gender = 'F'",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 30052.24,
+      "optimized_ms": 30137.264,
+      "delta_ms": -85.024,
+      "improvement_pct": -0.28,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 497967.85,
+      "optimized": 498095.34,
+      "reduced": false
+    },
+    "integrity": {
+      "hash_match": false
+    },
+    "inference_ms": 613467.6,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 2211.5,
+    "total_inference_ms": 615679.1,
+    "writer_inference_ms": 0.0,
+    "writer_tokens_in": 0,
+    "writer_tokens_out": 0,
+    "writer_calls": 0
+  },
+  "errors": [
+    "Integrity check failed: result hashes differ (S\u22601) \u2014 your rewrite returns different rows than the original. Common causes: converting IN/EXISTS to a plain JOIN without DISTINCT multiplies rows; changing the driving table in FROM alters the result set. Fix: use EXISTS or add DISTINCT when flattening subqueries into JOINs.",
+    "Integrity check failed: the rewrite returns a DIFFERENT number of rows (554800 vs 551150 in the original) \u2014 S\u22601, not an equivalent result set. Preserve the exact rows, or return the original UNCHANGED.",
+    "Execution time regression: 30052.24ms \u2192 30137.264ms"
+  ],
+  "strategy": null,
+  "writer": null,
+  "strategy_attempts": 0,
+  "adherence": null,
+  "raw_sql": "WITH RankedAddresses AS (\n    SELECT \n        ca_address_id,\n        ca_city,\n        ca_state,\n        ca_zip,\n        ROW_NUMBER() OVER (PARTITION BY ca_city ORDER BY ca_address_id) AS address_rank\n    FROM \n        customer_address\n    WHERE \n        ca_city IS NOT NULL \n        AND ca_state = 'CA'\n),\nAggregatedSales AS (\n    SELECT \n        ws_ship_date_sk,\n        SUM(ws_sales_price) AS total_sales,\n        COUNT(ws_order_number) AS total_orders\n    FROM \n        web_sales\n    WHERE \n        ws_ship_date_sk IN (SELECT d_date_sk FROM date_dim WHERE d_year = 2001)\n    GROUP BY \n        ws_ship_date_sk\n),\nCustomerDemographics AS (\n    SELECT \n        cd_gender,\n        cd_marital_status,\n        AVG(cd_purchase_estimate) AS avg_purchase_estimate\n    FROM \n        customer_demographics\n    GROUP BY \n        cd_gender, cd_marital_status\n)\nSELECT \n    ra.ca_address_id,\n    ra.ca_city,\n    ra.ca_zip,\n    asales.total_sales,\n    asales.total_orders,\n    cdemo.avg_purchase_estimate\nFROM \n    RankedAddresses ra\nJOIN \n    AggregatedSales asales ON ra.address_rank = 1\nJOIN \n    CustomerDemographics cdemo ON cdemo.cd_gender = 'F'\nWHERE \n    ra.ca_zip LIKE '9%'  \nORDER BY \n    asales.total_sales DESC, ra.ca_city"
+}

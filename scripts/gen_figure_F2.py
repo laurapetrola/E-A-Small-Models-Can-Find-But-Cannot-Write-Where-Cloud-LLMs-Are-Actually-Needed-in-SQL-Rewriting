@@ -24,7 +24,7 @@ NOS = {
  "Q":  (0.50, Y,   0.82, 0.50, "ORIGINAL",        "query",                            "white", False),
  "F":  (1.78, Y,   1.00, 0.50, "FIND",            "derive the strategy",              "white", False),
  "W":  (3.08, Y,   1.12, 0.50, "WRITE",           "dialect SQL emission",             "white", False),
- "S1": (4.60, Y,   1.58, 0.82, "S=1 GATE",        "time original + rewrite\nwarm-up + median of 3\nresult hash, full scale", "0.80", False),
+ "S1": (4.60, Y,   1.58, 0.82, "S=1 GATE",        "time original + rewrite\nwarm-up + median of 3\nfull result-multiset hash", "0.80", False),
  "TB": (3.19, 2.78,1.86, 0.62, "INCOMPLETE ATTEMPT","no strategy, no rewrite\nnever in a denominator","0.93", True),
  "MF": (6.52, 2.52,1.52, 0.50, "Mechanical Failure (mech_f)", "does not execute / timeout", "0.93", False),
  "EQ": (6.52, 1.86,1.52, 0.50, "Semantic Divergence (sem_d)", "hash mismatch",             "0.93", False),

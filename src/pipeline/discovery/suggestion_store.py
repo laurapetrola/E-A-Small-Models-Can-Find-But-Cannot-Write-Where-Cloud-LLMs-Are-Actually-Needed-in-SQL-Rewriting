@@ -31,6 +31,7 @@ def save_run(
     corrector_rescued: bool = False,
     scale_divergence: bool = False,
     float_sensitive_sf1_only: bool = False,
+    verification_meta: dict | None = None,
     production_path: str | None = None,
     reached_sql: str | None = None,
     reasoning_trace: str | None = None,
@@ -64,6 +65,11 @@ def save_run(
         "apply_mode": bool(rules_in_prompt),  # was this an APPLICATION-mode (rule-guided) run vs neutral discovery?
         "db_type": db_type or None,  # ENGINE tag: the same query shares a query_hash across PG/MySQL — this separates them
         "scale_divergence": scale_divergence,  # RETIRED accept path — always False now (kept for schema back-compat)
+        # ── R2-D1 / R2-D2 / R2-R2(c) (revisão EDBT 2027) ─────────────────────────────────────────
+        # ⭐ Traces da v1 NÃO têm estes campos ⇒ ausência = `prefix_100` (o gate da submissão). Por
+        #    isso a chave `verification_mode` só aparece nos traces NOVOS e nunca os confunde.
+        # ⛔ Nunca reescrever os traces antigos para "completar" o campo: eles são a medição da v1.
+        **{k: v for k, v in (verification_meta or {}).items()},
         "float_sensitive_sf1_only": float_sensitive_sf1_only,  # PROVISIONAL land: S=1 only on SF1 + `>avg/sum`
         # threshold → scale-fragile equivalence (full-scale unconfirmed); cross-engine/full-scale adjudicates. #17
         "production_path": production_path,  # PROVENANCE: how the SQL was produced —

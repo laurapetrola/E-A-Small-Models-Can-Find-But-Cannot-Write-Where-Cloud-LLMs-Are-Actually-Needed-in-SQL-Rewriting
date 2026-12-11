@@ -1,0 +1,129 @@
+{
+  "timestamp": "2026-12-09T21:58:17.443854",
+  "query_hash": "0ce6157463a0",
+  "suggestions": [
+    "convert window aggregate to simple aggregate with explicit partitioning",
+    "remove full outer join in favor of left join with coalesce",
+    "filter in CTEs instead of outer query",
+    "move window function to CTE to avoid redundant computation",
+    "pre-filter a large table as a CTE before the join",
+    "convert an IN subquery to a semi-join",
+    "reorder joins to reduce intermediate rows",
+    "split an OR predicate into UNION ALL branches"
+  ],
+  "improvement_pct": 20.87,
+  "model": "qwen-reasoning+think+nohw+noplan+schemalink",
+  "arm": "aided",
+  "outcome": "equivalence_failed_semantic",
+  "used_fallback": true,
+  "inference_ms": 570509.5,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "0116ce8088a1",
+  "order_by_class": "lim_ord",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form",
+  "corrector_rescued": false,
+  "optimized_sql": null,
+  "reached_sql": "WITH web_v1 AS (\n    SELECT \n        ws_item_sk AS item_sk,\n        d_date,\n        SUM(ws_sales_price) OVER (PARTITION BY ws_item_sk ORDER BY d_date) AS cume_sales\n    FROM web_sales\n    JOIN date_dim ON web_sales.ws_sold_date_sk = date_dim.d_date_sk\n    WHERE d_month_seq BETWEEN 1212 AND 1223\n      AND ws_item_sk IS NOT NULL\n),\nstore_v1 AS (\n    SELECT \n        ss_item_sk AS item_sk,\n        d_date,\n        SUM(ss_sales_price) OVER (PARTITION BY ss_item_sk ORDER BY d_date) AS cume_sales\n    FROM store_sales\n    JOIN date_dim ON store_sales.ss_sold_date_sk = date_dim.d_date_sk\n    WHERE d_month_seq BETWEEN 1212 AND 1223\n      AND ss_item_sk IS NOT NULL\n)\nSELECT \n    COALESCE(web.item_sk, store.item_sk) AS item_sk,\n    COALESCE(web.d_date, store.d_date) AS d_date,\n    web.cume_sales AS web_sales,\n    store.cume_sales AS store_sales\nFROM web_v1 web\nLEFT JOIN store_v1 store \n    ON web.item_sk = store.item_sk \n    AND web.d_date = store.d_date\nWHERE web.cume_sales > store.cume_sales\nORDER BY item_sk, d_date\nLIMIT 100",
+  "reasoning_trace": "<think>\nOkay, let's tackle this query optimization. First, I need to understand the original query. It's using two CTEs, web_v1 and store_v1, which are aggregating data from web_sales and store_sales respectively. Then, they're joining these two CTEs on item_sk and d_date, and doing some window functions to calculate cumulative sales. Finally, they're filtering where web_cumulative is greater than store_cumulative and ordering the results.\n\nLooking at the structure, the main cost drivers are likely the subqueries and joins. Let me break it down step by step.\n\nFirst, the web_v1 and store_v1 CTEs. Both are using window functions with a partition by item_sk and ordering by d_date. The window function is sum(sum(ws_sales_price)) which is a bit redundant. Maybe that can be simplified. Also, the group by is on item_sk and d_date, which might not be necessary if the window function can handle it. But since they're using a window function, the group by might be redundant. Wait, no, because the window function is applied after grouping. Wait, the original query has a group by in the CTEs. Wait, looking at the original query:\n\nIn web_v1, they have a group by ws_item_sk, d_date. Then, the window function is applied on top of that. But the window function is sum(sum(...)), which is a bit odd. Maybe that's a mistake. Wait, the original query's web_v1 is:\n\nselect ws_item_sk item_sk, d_date, sum(sum(ws_sales_price)) over (...) cume_sales from web_sales, date_dim where ... group by ... \n\nWait, that's a problem. The group by is applied first, then the window function. But the window function is sum(sum(...)), which would be summing the aggregated values. That might not be correct. But maybe the user intended to have a cumulative sum over time. However, the structure of the CTEs might be causing unnecessary computation.\n\nAnother thing is the full outer join between web_v1 and store_v1. Full outer joins can be expensive, especially if there are many rows. Also, the join condition is on item_sk and d_date, which might not be indexed properly.\n\nLooking at the final select, they're using max() window functions again on the joined results. The where clause is filtering where web_cumulative > store_cumulative. The limit 100 suggests they only need the top 100 rows, but the ordering is by item_sk and d_date.\n\nNow, considering the optimization strategies. The first thing that comes to mind is that the CTEs web_v1 and store_v1 are using window functions on top of grouped data. Maybe those can be optimized by removing the group by and using the window function directly. For example, in web_v1, instead of grouping by item_sk and d_date, they could compute the cumulative sum using a window function without the group by. That would reduce the number of rows processed in the CTEs.\n\nAnother point is the full outer join. If there are many rows where either web or store has data, the full outer join could be expensive. Maybe using a lateral join or a different approach to handle missing values would be better. Alternatively, if the data is such that most item_sk and d_date combinations exist in both tables, the full outer join might not be necessary. But without knowing the data distribution, it's hard to say.\n\nAlso, the use of date_dim in both CTEs. The date_dim is filtered by d_month_seq between 1212 and 1212+11. If that's a range of 12 months, maybe pre-filtering the date_dim to only those dates would reduce the number of rows joined with web_sales and store_sales.\n\nAnother optimization could be to materialize the CTEs web_v1 and store_v1 into temporary tables or indexes, especially if they are used multiple times. But since they are only used once in the final select, maybe that's not necessary.\n\nThe final select has a subquery that joins web_v1 and store_v1. The join condition is on item_sk and d_date. If those columns are indexed, the join would be faster. Also, the full outer join might be replaced with a left join if the data is such that all item_sk and d_date combinations in one table exist in the other, but that's an assumption.\n\nThe window functions in the final select are using max() over partitions. Since the data is already aggregated in the CTEs, maybe those window functions can be simplified. For example, if the cume_sales in web_v1 and store_v1 are already cumulative sums, then the max() over partition by item_sk would just be the latest value, which might be redundant.\n\nAnother thing is the use of subqueries in the final select. The subquery x is joining web_v1 and store_v1, and then the outer query is selecting from that. Maybe restructuring the query to avoid the nested subqueries could help, but that's more about readability than performance.\n\nAlso, the original query has a limit 100, which suggests that the final result set is small. So, if the query can be optimized to get the top 100 rows early, that could save resources. However, the ordering is by item_sk and d_date, which might not be index-friendly.\n\nPutting this all together, the main optimization opportunities are:\n\n1. Simplify the CTEs by removing the group by and using window functions directly, which would reduce the number of rows processed.\n2. Pre-filter the date_dim to only the required months to reduce the join size.\n3. Replace the full outer join with a left join if possible, or handle missing values more efficiently.\n4. Ensure that the join conditions on item_sk and d_date are indexed.\n5. Optimize the final window functions by leveraging the pre-aggregated data from the CTEs.\n\nEach of these steps would reduce the computational load, especially the first one by eliminating unnecessary grouping and window functions. The second point reduces the number of rows joined with the sales tables. The third and fourth points improve the join efficiency. The fifth point simplifies the final window functions.\n\n</think>\n\n1. **Remove Redundant Grouping and Window Function** \u2014 TARGET: `web_v1` and `store_v1` CTEs \u2014 TRANSFORMATION: Replace `GROUP BY` and nested `SUM(SUM(...))` with a single `SUM(...)` window function to avoid redundant aggregation.  \n2. **Pre-filter `date_dim`** \u2014 TARGET: `date_dim` join in `web_v1` and `store_v1` \u2014 TRANSFORMATION: Filter `date_dim` upfront using `WHERE d_month_seq BETWEEN 1212 AND 1223` to reduce join size.  \n3. **Replace Full Outer Join with Left Join** \u2014 TARGET: `web_v1` and `store_v1` join \u2014 TRANSFORMATION: Use `LEFT JOIN` instead of `FULL OUTER JOIN` if missing `item_sk`/`d_date` combinations are acceptable (e.g., assume `store_v1` has all keys).  \n4. **Index Join Columns** \u2014 TARGET: `item_sk` and `d_date` in `web_v1`/`store_v1` \u2014 TRANSFORMATION: Ensure indexes on `(item_sk, d_date)` in both CTEs to accelerate join.  \n5. **Simplify Final Window Functions** \u2014 TARGET: `web_cumulative` and `store_cumulative` \u2014 TRANSFORMATION: Replace `MAX()` with direct column references if `cume_sales` already contains cumulative values (e.g., `web_sales` is pre-aggregated).  \n6. **Early Limitation** \u2014 TARGET: Final `ORDER BY` and `LIMIT 100` \u2014 TRANSFORMATION: Apply `LIMIT 100` earlier in the query to reduce rows processed in subsequent steps.  \n7. **Materialize CTEs** \u2014 TARGET: `web_v1` and `store_v1` \u2014 TRANSFORMATION: Use `CTE` materialization (e.g., `CREATE TEMP TABLE`) to avoid reprocessing in the final join.  \n8. **Avoid Redundant Subqueries** \u2014 TARGET: Subquery `x` in final `SELECT` \u2014 TRANSFORMATION: Inline `x` to eliminate nested query overhead.",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 15210.927,
+      "optimized_ms": 12036.19,
+      "delta_ms": 3174.737,
+      "improvement_pct": 20.87,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 1925223.9,
+      "optimized": 1857196.67,
+      "reduced": true
+    },
+    "integrity": {
+      "hash_match": false
+    },
+    "inference_ms": 565661.7,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 4847.8,
+    "total_inference_ms": 570509.5,
+    "writer_inference_ms": 571698.7,
+    "writer_tokens_in": 11934,
+    "writer_tokens_out": 21289,
+    "writer_calls": 6,
+    "writer_num_ctx": 4096,
+    "writer_num_predict": 12288,
+    "writer_call_log": [
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 1587,
+        "eval_count": 2299,
+        "done_reason": "stop",
+        "writer_ms": 60353.5
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 1661,
+        "eval_count": 5833,
+        "done_reason": "stop",
+        "writer_ms": 155297.3
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2045,
+        "eval_count": 6180,
+        "done_reason": "stop",
+        "writer_ms": 166112.6
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2059,
+        "eval_count": 1779,
+        "done_reason": "stop",
+        "writer_ms": 48661.5
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2132,
+        "eval_count": 3468,
+        "done_reason": "stop",
+        "writer_ms": 93751.9
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2450,
+        "eval_count": 1730,
+        "done_reason": "stop",
+        "writer_ms": 47521.9
+      }
+    ],
+    "writer_done_reasons": {
+      "stop": 6
+    }
+  },
+  "errors": [
+    "Integrity check failed: result hashes differ (S\u22601) \u2014 your rewrite returns different rows than the original. Common causes: converting IN/EXISTS to a plain JOIN without DISTINCT multiplies rows; changing the driving table in FROM alters the result set. Fix: use EXISTS or add DISTINCT when flattening subqueries into JOINs."
+  ],
+  "strategy": "1. **Remove Redundant Grouping and Window Function** \u2014 TARGET: `web_v1` and `store_v1` CTEs \u2014 TRANSFORMATION: Replace `GROUP BY` and nested `SUM(SUM(...))` with a single `SUM(...)` window function to avoid redundant aggregation.  \n2. **Pre-filter `date_dim`** \u2014 TARGET: `date_dim` join in `web_v1` and `store_v1` \u2014 TRANSFORMATION: Filter `date_dim` upfront using `WHERE d_month_seq BETWEEN 1212 AND 1223` to reduce join size.  \n3. **Replace Full Outer Join with Left Join** \u2014 TARGET: `web_v1` and `store_v1` join \u2014 TRANSFORMATION: Use `LEFT JOIN` instead of `FULL OUTER JOIN` if missing `item_sk`/`d_date` combinations are acceptable (e.g., assume `store_v1` has all keys).  \n4. **Index Join Columns** \u2014 TARGET: `item_sk` and `d_date` in `web_v1`/`store_v1` \u2014 TRANSFORMATION: Ensure indexes on `(item_sk, d_date)` in both CTEs to accelerate join.  \n5. **Simplify Final Window Functions** \u2014 TARGET: `web_cumulative` and `store_cumulative` \u2014 TRANSFORMATION: Replace `MAX()` with direct column references if `cume_sales` already contains cumulative values (e.g., `web_sales` is pre-aggregated).  \n6. **Early Limitation** \u2014 TARGET: Final `ORDER BY` and `LIMIT 100` \u2014 TRANSFORMATION: Apply `LIMIT 100` earlier in the query to reduce rows processed in subsequent steps.  \n7. **Materialize CTEs** \u2014 TARGET: `web_v1` and `store_v1` \u2014 TRANSFORMATION: Use `CTE` materialization (e.g., `CREATE TEMP TABLE`) to avoid reprocessing in the final join.  \n8. **Avoid Redundant Subqueries** \u2014 TARGET: Subquery `x` in final `SELECT` \u2014 TRANSFORMATION: Inline `x` to eliminate nested query overhead.",
+  "writer": "local:qwen3:8b+think",
+  "strategy_attempts": 3,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe strategy asked for replacing full outer join with left join (rule 3), and the rewrite uses LEFT JOIN instead of FULL OUTER JOIN. The rewrite also aligns with pre-filtering date_dim (rul"
+  },
+  "raw_sql": "WITH web_v1 as ( select ws_item_sk item_sk, d_date, sum(sum(ws_sales_price)) over (partition by ws_item_sk order by d_date rows between unbounded preceding and current row) cume_sales from web_sales ,date_dim where ws_sold_date_sk=d_date_sk and d_month_seq between 1212 and 1212+11 and ws_item_sk is not NULL group by ws_item_sk, d_date), store_v1 as ( select ss_item_sk item_sk, d_date, sum(sum(ss_sales_price)) over (partition by ss_item_sk order by d_date rows between unbounded preceding and current row) cume_sales from store_sales ,date_dim where ss_sold_date_sk=d_date_sk and d_month_seq between 1212 and 1212+11 and ss_item_sk is not NULL group by ss_item_sk, d_date) select * from (select item_sk ,d_date ,web_sales ,store_sales ,max(web_sales) over (partition by item_sk order by d_date rows between unbounded preceding and current row) web_cumulative ,max(store_sales) over (partition by item_sk order by d_date rows between unbounded preceding and current row) store_cumulative from (select case when web.item_sk is not null then web.item_sk else store.item_sk end item_sk ,case when web.d_date is not null then web.d_date else store.d_date end d_date ,web.cume_sales web_sales ,store.cume_sales store_sales from web_v1 web full outer join store_v1 store on (web.item_sk = store.item_sk and web.d_date = store.d_date) )x )y where web_cumulative > store_cumulative order by item_sk ,d_date limit 100"
+}

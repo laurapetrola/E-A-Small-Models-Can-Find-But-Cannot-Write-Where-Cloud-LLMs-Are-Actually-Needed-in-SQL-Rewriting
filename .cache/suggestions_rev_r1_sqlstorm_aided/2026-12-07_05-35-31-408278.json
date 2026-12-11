@@ -1,0 +1,71 @@
+{
+  "timestamp": "2026-12-07T05:35:31.408253",
+  "query_hash": "8cce380f2ce7",
+  "suggestions": [
+    "add window function for average calculation",
+    "replace subquery with column reference",
+    "use HAVING clause for filtering aggregated results",
+    "materialize CTE with window function to avoid subquery",
+    "replace IN subquery with column reference",
+    "use HAVING clause for filter on aggregated data",
+    "compute aggregate in window function to avoid subquery"
+  ],
+  "improvement_pct": 0.63,
+  "model": "qwen-reasoning+think+nohw+noplan",
+  "arm": "aided",
+  "outcome": "no_gain",
+  "used_fallback": true,
+  "inference_ms": 524300.6,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "512cc38e46a5",
+  "order_by_class": "nolimit",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form_corrected:cloud",
+  "corrector_rescued": true,
+  "optimized_sql": "WITH CustomerSales AS (\n    SELECT \n        c.c_customer_id,\n        SUM(ws.ws_net_profit) AS Total_Net_Profit,\n        COUNT(DISTINCT ws.ws_order_number) AS Total_Orders,\n        AVG(ws.ws_net_paid) AS Avg_Net_Paid,\n        AVG(SUM(ws.ws_net_profit)) OVER () AS Avg_Total_Net_Profit\n    FROM \n        customer c\n    JOIN \n        web_sales ws ON c.c_customer_sk = ws.ws_bill_customer_sk\n    WHERE \n        c.c_birth_year BETWEEN 1980 AND 1990\n    GROUP BY \n        c.c_customer_id\n),\nHighProfitCustomers AS (\n    SELECT \n        c.c_customer_id AS CustomerID,\n        c.Total_Net_Profit,\n        c.Total_Orders,\n        c.Avg_Net_Paid\n    FROM \n        CustomerSales c\n    WHERE \n        c.Total_Net_Profit > c.Avg_Total_Net_Profit\n),\nTopProducts AS (\n    SELECT \n        i.i_item_id,\n        SUM(ws.ws_quantity) AS Total_Quantity_Sold\n    FROM \n        web_sales ws\n    JOIN \n        item i ON ws.ws_item_sk = i.i_item_sk\n    GROUP BY \n        i.i_item_id\n    HAVING \n        SUM(ws.ws_quantity) > 50\n    ORDER BY \n        Total_Quantity_Sold DESC\n    LIMIT 5\n)\nSELECT \n    hpc.CustomerID,\n    hpc.Total_Net_Profit,\n    hpc.Total_Orders,\n    hpc.Avg_Net_Paid,\n    tp.i_item_id,\n    tp.Total_Quantity_Sold\nFROM \n    HighProfitCustomers hpc\nJOIN \n    TopProducts tp ON tp.Total_Quantity_Sold > 50\nORDER BY \n    hpc.Total_Net_Profit DESC, tp.Total_Quantity_Sold DESC",
+  "reached_sql": "WITH CustomerSales AS (\n    SELECT \n        c.c_customer_id,\n        SUM(ws.ws_net_profit) AS Total_Net_Profit,\n        COUNT(DISTINCT ws.ws_order_number) AS Total_Orders,\n        AVG(ws.ws_net_paid) AS Avg_Net_Paid,\n        AVG(SUM(ws.ws_net_profit)) OVER () AS Avg_Total_Net_Profit\n    FROM \n        customer c\n    JOIN \n        web_sales ws ON c.c_customer_sk = ws.ws_bill_customer_sk\n    WHERE \n        c.c_birth_year BETWEEN 1980 AND 1990\n    GROUP BY \n        c.c_customer_id\n),\nHighProfitCustomers AS (\n    SELECT \n        c.c_customer_id AS CustomerID,\n        c.Total_Net_Profit,\n        c.Total_Orders,\n        c.Avg_Net_Paid\n    FROM \n        CustomerSales c\n    WHERE \n        c.Total_Net_Profit > c.Avg_Total_Net_Profit\n),\nTopProducts AS (\n    SELECT \n        i.i_item_id,\n        SUM(ws.ws_quantity) AS Total_Quantity_Sold\n    FROM \n        web_sales ws\n    JOIN \n        item i ON ws.ws_item_sk = i.i_item_sk\n    GROUP BY \n        i.i_item_id\n    HAVING \n        SUM(ws.ws_quantity) > 50\n    ORDER BY \n        Total_Quantity_Sold DESC\n    LIMIT 5\n)\nSELECT \n    hpc.CustomerID,\n    hpc.Total_Net_Profit,\n    hpc.Total_Orders,\n    hpc.Avg_Net_Paid,\n    tp.i_item_id,\n    tp.Total_Quantity_Sold\nFROM \n    HighProfitCustomers hpc\nJOIN \n    TopProducts tp ON tp.Total_Quantity_Sold > 50\nORDER BY \n    hpc.Total_Net_Profit DESC, tp.Total_Quantity_Sold DESC",
+  "reasoning_trace": "<think>\nOkay, let's tackle this query optimization. First, I need to understand the original query and identify where the performance issues might be. The query has three CTEs: CustomerSales, HighProfitCustomers, and TopProducts. Then it joins them and filters based on some conditions.\n\nLooking at the CustomerSales CTE, it's joining customer with web_sales on c_customer_sk = ws_bill_customer_sk. The WHERE clause filters customers born between 1980 and 1990. Then, HighProfitCustomers is selecting from CustomerSales where Total_Net_Profit is above the average of CustomerSales. The TopProducts CTE is getting the top 5 items by quantity sold from web_sales, joined with item.\n\nThe final query joins HighProfitCustomers with TopProducts where tp.Total_Quantity_Sold > 50, then orders by profit and quantity.\n\nPotential issues: \n\n1. The subquery in HighProfitCustomers calculates the average of Total_Net_Profit from CustomerSales. If CustomerSales is large, this subquery might be expensive. Maybe rewriting it as a CTE or using a window function could help.\n\n2. The TopProducts CTE is using LIMIT 5, but the final query has a condition tp.Total_Quantity_Sold > 50. Since it's ordered by quantity, maybe we can filter earlier to reduce the number of rows processed.\n\n3. The joins between CustomerSales and web_sales, and between web_sales and item, might be causing large data scans. If indexes are missing on the join columns or the filtered columns (like c_birth_year), that could be a problem.\n\n4. The final join between HighProfitCustomers and TopProducts might be expensive if TopProducts has many rows, even though it's limited to 5. But the filter tp.Total_Quantity_Sold > 50 might reduce the number of rows.\n\nPossible optimizations:\n\n- For the subquery in HighProfitCustomers, instead of calculating the average in a subquery, use a window function in the CustomerSales CTE to avoid the subquery. That could reduce the cost of calculating the average.\n\n- In the TopProducts CTE, since we're ordering by quantity and taking the top 5, maybe we can add a filter to exclude items with Total_Quantity_Sold <= 50 before ordering, which would reduce the data processed in the ORDER BY and LIMIT.\n\n- Ensure that the join columns (like c_customer_sk, ws_bill_customer_sk, ws_item_sk, i_item_sk) have indexes. Also, check if the c_birth_year column is indexed, as it's used in the WHERE clause of the CustomerSales CTE.\n\n- The final join condition between HighProfitCustomers and TopProducts uses tp.Total_Quantity_Sold > 50. Since TopProducts is already ordered by quantity, maybe we can filter those rows before joining, which would reduce the number of rows to join.\n\nSo, structuring the optimization steps:\n\n1. Replace the subquery in HighProfitCustomers with a window function to calculate the average, which might be more efficient.\n\n2. Add a filter in the TopProducts CTE to exclude items with Total_Quantity_Sold <= 50 before ordering, which reduces the data processed.\n\n3. Ensure that the join columns and filtered columns have appropriate indexes to speed up the joins and filters.\n\nEach of these steps targets specific parts of the query to reduce cost by minimizing data scanned or processed.\n\n</think>\n\n1. **Materialize Subquery** \u2014 TARGET: `CustomerSales` CTE \u2014 TRANSFORMATION: Replace the subquery in `HighProfitCustomers` with a window function to calculate `AVG(Total_Net_Profit)` directly in `CustomerSales` to avoid repeated scanning.  \n2. **Filter Early** \u2014 TARGET: `TopProducts` CTE \u2014 TRANSFORMATION: Add `WHERE Total_Quantity_Sold > 50` to `TopProducts` before `ORDER BY` to reduce rows processed in the final join.  \n3. **Index Join Columns** \u2014 TARGET: `web_sales.ws_bill_customer_sk`, `web_sales.ws_item_sk`, `item.i_item_sk` \u2014 TRANSFORMATION: Ensure indexes on these columns to accelerate joins in `CustomerSales` and `TopProducts`.  \n4. **Index Filter Column** \u2014 TARGET: `customer.c_birth_year` \u2014 TRANSFORMATION: Create an index on `c_birth_year` to speed up the `BETWEEN` filter in `CustomerSales`.  \n5. **Limit Join Rows** \u2014 TARGET: `HighProfitCustomers` and `TopProducts` join \u2014 TRANSFORMATION: Pre-filter `TopProducts` to 5 rows (via `LIMIT 5`) before joining, as the final query only requires the top 5 items.",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 4084.441,
+      "optimized_ms": 4058.562,
+      "delta_ms": 25.879,
+      "improvement_pct": 0.63,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 1345470.48,
+      "optimized": 1342367.73,
+      "reduced": true
+    },
+    "integrity": {
+      "hash_match": true
+    },
+    "inference_ms": 521033.6,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 3267.0,
+    "total_inference_ms": 524300.6,
+    "writer_inference_ms": 430513.5,
+    "writer_tokens_in": 8551,
+    "writer_tokens_out": 86915,
+    "writer_calls": 5
+  },
+  "errors": [],
+  "strategy": "1. **Materialize Subquery** \u2014 TARGET: `CustomerSales` CTE \u2014 TRANSFORMATION: Replace the subquery in `HighProfitCustomers` with a window function to calculate `AVG(Total_Net_Profit)` directly in `CustomerSales` to avoid repeated scanning.  \n2. **Filter Early** \u2014 TARGET: `TopProducts` CTE \u2014 TRANSFORMATION: Add `WHERE Total_Quantity_Sold > 50` to `TopProducts` before `ORDER BY` to reduce rows processed in the final join.  \n3. **Index Join Columns** \u2014 TARGET: `web_sales.ws_bill_customer_sk`, `web_sales.ws_item_sk`, `item.i_item_sk` \u2014 TRANSFORMATION: Ensure indexes on these columns to accelerate joins in `CustomerSales` and `TopProducts`.  \n4. **Index Filter Column** \u2014 TARGET: `customer.c_birth_year` \u2014 TRANSFORMATION: Create an index on `c_birth_year` to speed up the `BETWEEN` filter in `CustomerSales`.  \n5. **Limit Join Rows** \u2014 TARGET: `HighProfitCustomers` and `TopProducts` join \u2014 TRANSFORMATION: Pre-filter `TopProducts` to 5 rows (via `LIMIT 5`) before joining, as the final query only requires the top 5 items.",
+  "writer": "cloud:deepseek-v4-flash",
+  "strategy_attempts": 3,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe strategy asked for materializing the subquery in `HighProfitCustomers` using a window function, and the rewrite does this by adding `AVG(SUM(...)) OVER ()` to the `CustomerSales` CTE. T"
+  },
+  "raw_sql": "WITH CustomerSales AS (\n    SELECT \n        c.c_customer_id,\n        SUM(ws.ws_net_profit) AS Total_Net_Profit,\n        COUNT(DISTINCT ws.ws_order_number) AS Total_Orders,\n        AVG(ws.ws_net_paid) AS Avg_Net_Paid\n    FROM \n        customer c\n    JOIN \n        web_sales ws ON c.c_customer_sk = ws.ws_bill_customer_sk\n    WHERE \n        c.c_birth_year BETWEEN 1980 AND 1990\n    GROUP BY \n        c.c_customer_id\n),\nHighProfitCustomers AS (\n    SELECT \n        c.c_customer_id AS CustomerID,\n        c.Total_Net_Profit,\n        c.Total_Orders,\n        c.Avg_Net_Paid\n    FROM \n        CustomerSales c\n    WHERE \n        c.Total_Net_Profit > (SELECT AVG(Total_Net_Profit) FROM CustomerSales)\n),\nTopProducts AS (\n    SELECT \n        i.i_item_id,\n        SUM(ws.ws_quantity) AS Total_Quantity_Sold\n    FROM \n        web_sales ws\n    JOIN \n        item i ON ws.ws_item_sk = i.i_item_sk\n    GROUP BY \n        i.i_item_id\n    ORDER BY \n        Total_Quantity_Sold DESC\n    LIMIT 5\n)\nSELECT \n    hpc.CustomerID,\n    hpc.Total_Net_Profit,\n    hpc.Total_Orders,\n    hpc.Avg_Net_Paid,\n    tp.i_item_id,\n    tp.Total_Quantity_Sold\nFROM \n    HighProfitCustomers hpc\nJOIN \n    TopProducts tp ON tp.Total_Quantity_Sold > 50\nORDER BY \n    hpc.Total_Net_Profit DESC, tp.Total_Quantity_Sold DESC"
+}

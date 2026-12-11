@@ -184,6 +184,7 @@ router = APIRouter(prefix="/pipeline", tags=["pipeline"])
 class SQLInput(BaseModel):
     sql: str
     hw_override: dict | None = None  # e.g. {"cache_hit_ratio_pct": 30, "work_mem_mb": 4}
+    fixed_strategy: str | None = None  # R2-D3: σ fixo por pedido (salta o FIND). Ausente ⇒ comportamento da v1
 
 
 class OptimizationResponse(BaseModel):
@@ -200,6 +201,14 @@ class OptimizationResponse(BaseModel):
     discovered_techniques: list[str] = []  # suggestions + labeler-named technique(s) (the discovery feed)
     scale_divergence: bool = False
     float_sensitive_sf1_only: bool = False  # PROVISIONAL land: S=1 only on SF1 + float-threshold predicate (#17)
+    # R2-D1/D2/R2(c) (revisão EDBT 2027). ⛔ Têm de estar DECLARADOS: o endpoint usa
+    # `response_model=OptimizationResponse` e o pydantic DESCARTA campos não declarados — a resposta
+    # saía sem eles em silêncio (o disco tinha-os; a API não).
+    verification_mode: str | None = None
+    scale_factor: str | None = None
+    paired_strategy_id: str | None = None
+    order_by_class: str | None = None
+    nondeterministic_own_limit: bool | None = None
     index_recommendations: list[dict] | None = None
     persuasion_report: dict | None = None
 
@@ -303,6 +312,15 @@ def _build_result(sql: str, state: dict) -> dict:
     float_sensitive_sf1_only = bool(
         (state.get("best_validation_result") or state.get("validation_result") or {}).get("float_sensitive_sf1_only")
     )
+    # R2-D1 / R2-D2 / R2-R2(c) (revisão EDBT 2027): metadados de verificação. ⚠️ Lidos do MESMO
+    # `validation_result` que o `float_sensitive` acima — o resultado que deu o veredito servido
+    # (best quando houve land, senão o último). ⛔ Ponto de queda 2 de 3: sem esta linha o executor
+    # calculava certo e o trace saía sem os campos.
+    _vr = state.get("best_validation_result") or state.get("validation_result") or {}
+    verification_meta = {k: _vr.get(k) for k in (
+        "verification_mode", "scale_factor", "paired_strategy_id",
+        "order_by_class", "nondeterministic_own_limit",
+    )}
 
     # When returning best_approved_sql, use its corresponding validation metrics — not the last attempt's
     if best_sql and state.get("best_validation_result"):
@@ -426,6 +444,20 @@ def _build_result(sql: str, state: dict) -> dict:
         metrics["writer_tokens_in"] = int(state.get("writer_tokens_in") or 0)
         metrics["writer_tokens_out"] = int(state.get("writer_tokens_out") or 0)
         metrics["writer_calls"] = int(state.get("writer_calls") or 0)
+        # R2-D4 (2026-12-08): janela EFETIVA do escritor local + telemetria por chamada. `writer_num_ctx`
+        # None = não passado ⇒ herdou o default do Ollama (4.096 no 0.24.0), que é o regime das células do P1.
+        from src.pipeline.nodes.corrector import _writer_which, local_writer_window
+        if _writer_which() == "local":
+            _win = local_writer_window()
+            metrics["writer_num_ctx"] = _win.get("num_ctx")
+            metrics["writer_num_predict"] = _win.get("num_predict")
+        metrics["writer_call_log"] = list(state.get("writer_call_log") or [])
+        # resumo da run: quantas chamadas acabaram em cada done_reason ("length" ⇒ cortada pelo num_predict)
+        _dr: dict = {}
+        for _c in metrics["writer_call_log"]:
+            _k = str(_c.get("done_reason"))
+            _dr[_k] = _dr.get(_k, 0) + 1
+        metrics["writer_done_reasons"] = _dr
 
     # PROVENANCE — how the rewrite was produced. Production is detector-only (NO LLM); free-form is
     # discovery (LLM writes), optionally repaired by the coder (local/cloud, flagged). Lets every record
@@ -496,6 +528,7 @@ def _build_result(sql: str, state: dict) -> dict:
         corrector_rescued=corrector_rescued,
         scale_divergence=scale_divergence,
         float_sensitive_sf1_only=float_sensitive_sf1_only,
+        verification_meta=verification_meta,   # R2-D1/D2/R2(c) — ponto de queda 3 de 3 é o save_run
         production_path=production_path,
         # Save the VALID rewrite only when one landed (approved). It is the LLM-authored worked
         # example a human studies when formalizing a discovered pattern into a deterministic detector
@@ -551,6 +584,7 @@ def _build_result(sql: str, state: dict) -> dict:
         "discovery_hint": discovery_hint,  # set when production found NO formalized detector → invite the DBA to explore
         "scale_divergence": scale_divergence,  # RETIRED accept path — always False now (schema back-compat)
         "float_sensitive_sf1_only": float_sensitive_sf1_only,  # PROVISIONAL: S=1 only on SF1 + float threshold (#17)
+        **verification_meta,   # R2-D1/D2/R2(c): verification_mode · scale_factor · paired_strategy_id · …
         "cache_hit": state.get("cache_hit", False),
         "strategy_cache_hit": state.get("used_strategy_cache", False),  # #12: o bypass reusou estratégia cacheada (p/ a curva)
         "metrics": metrics,
@@ -565,9 +599,35 @@ def _build_result(sql: str, state: dict) -> dict:
     }
 
 
+# ⛔ 05/12 (Passo 3B): um timeout do CLIENTE não pára o servidor — o pedido abandonado corre até ao fim e
+#    GRAVA o registo (ss_20186 run1: `timeout` no cliente às 15:24:40, `rewrite_correct` no servidor às
+#    15:27:19). Entretanto o cliente já mandou a run seguinte ⇒ DUAS pipelines em paralelo, a disputar a
+#    máquina. Este contador conta os pedidos em curso DENTRO do handler (síncrono, corre até ao fim mesmo
+#    com o cliente desligado) ⇒ só desce quando o trabalho acabou de facto. O run_matrix espera por 0.
+import threading as _threading
+_INFLIGHT = 0
+_INFLIGHT_LOCK = _threading.Lock()
+
+
+@router.get("/inflight")
+def inflight() -> dict:
+    return {"inflight": _INFLIGHT}
+
+
 @router.post("/input", response_model=OptimizationResponse)
 def input_router(payload: SQLInput):
     """Receives raw SQL, runs it through the optimization pipeline and returns the rewritten query."""
+    global _INFLIGHT
+    with _INFLIGHT_LOCK:
+        _INFLIGHT += 1
+    try:
+        return _input_router_body(payload)
+    finally:
+        with _INFLIGHT_LOCK:
+            _INFLIGHT -= 1
+
+
+def _input_router_body(payload: SQLInput):
     failed_suggestions = SemanticCache().lookup_failed(payload.sql)
     if failed_suggestions:
         return {
@@ -584,6 +644,8 @@ def input_router(payload: SQLInput):
     initial = {"raw_sql": payload.sql, "status": "", "reflection_iterations": 0}
     if payload.hw_override:
         initial["hw_override"] = payload.hw_override
+    if payload.fixed_strategy:
+        initial["fixed_strategy"] = payload.fixed_strategy
     state = pipeline.invoke(initial)
     result = _build_result(payload.sql, state)
 
@@ -616,6 +678,8 @@ def stream_pipeline(payload: SQLInput):
         accumulated = {"raw_sql": payload.sql, "status": "", "reflection_iterations": 0}
         if payload.hw_override:
             accumulated["hw_override"] = payload.hw_override
+        if payload.fixed_strategy:
+            accumulated["fixed_strategy"] = payload.fixed_strategy
         pipeline_start = time.perf_counter()
         node_start = pipeline_start
 

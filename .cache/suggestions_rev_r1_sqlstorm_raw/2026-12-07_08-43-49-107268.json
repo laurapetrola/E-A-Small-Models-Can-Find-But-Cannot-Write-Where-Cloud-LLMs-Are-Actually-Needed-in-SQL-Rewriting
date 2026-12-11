@@ -1,0 +1,69 @@
+{
+  "timestamp": "2026-12-07T08:43:49.107222",
+  "query_hash": "c2e23c3e8dc9",
+  "suggestions": [
+    "pre-filter a large table as a CTE before the join",
+    "move subquery to CTE for scalar comparison",
+    "join date_dim early in SalesSummary",
+    "convert an IN subquery to a semi-join",
+    "reorder joins to reduce intermediate rows"
+  ],
+  "improvement_pct": 77.25,
+  "model": "qwen-reasoning+think+nohw+noplan",
+  "arm": "raw",
+  "outcome": "equivalence_failed_semantic",
+  "used_fallback": true,
+  "inference_ms": 573345.9,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": null,
+  "order_by_class": "nolimit",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form",
+  "corrector_rescued": false,
+  "optimized_sql": null,
+  "reached_sql": "WITH avg_purchase_estimate AS (\n    SELECT AVG(cd_purchase_estimate) AS avg_purchase\n    FROM customer_demographics\n),\nRankedReturns AS (\n    SELECT \n        cr_returning_customer_sk,\n        cr_item_sk,\n        COUNT(*) AS total_returns,\n        SUM(cr_return_amount) AS total_refunded,\n        ROW_NUMBER() OVER (PARTITION BY cr_returning_customer_sk ORDER BY SUM(cr_return_amount) DESC) AS rn\n    FROM \n        catalog_returns\n    GROUP BY \n        cr_returning_customer_sk, cr_item_sk\n),\nHighValueCustomers AS (\n    SELECT \n        c.c_customer_sk,\n        CONCAT(c.c_first_name, ' ', c.c_last_name) AS full_name,\n        cd.cd_purchase_estimate,\n        ROW_NUMBER() OVER (PARTITION BY cd.cd_gender ORDER BY cd.cd_purchase_estimate DESC) AS gender_rank\n    FROM \n        customer c\n    JOIN \n        customer_demographics cd ON c.c_current_cdemo_sk = cd.cd_demo_sk\n    WHERE \n        cd.cd_purchase_estimate IS NOT NULL\n        AND cd.cd_purchase_estimate > (SELECT avg_purchase FROM avg_purchase_estimate)\n),\nSalesSummary AS (\n    SELECT \n        d.d_date_sk,\n        d.d_date AS sale_date,\n        SUM(ws.ws_net_paid) AS total_sales,\n        SUM(ws.ws_quantity) AS total_quantity\n    FROM \n        web_sales ws\n    JOIN \n        date_dim d ON ws.ws_ship_date_sk = d.d_date_sk\n    WHERE \n        d.d_year = 2023\n    GROUP BY \n        d.d_date_sk, d.d_date\n)\nSELECT \n    ss.sale_date,\n    ss.total_sales,\n    ss.total_quantity,\n    hc.full_name AS high_value_customer,\n    rr.total_returns,\n    rr.total_refunded\nFROM \n    SalesSummary ss\nLEFT JOIN \n    HighValueCustomers hc ON hc.gender_rank = 1\nLEFT JOIN \n    RankedReturns rr ON rr.cr_returning_customer_sk = hc.c_customer_sk \nORDER BY \n    ss.sale_date DESC, ss.total_sales DESC\nFETCH FIRST 100 ROWS ONLY",
+  "reasoning_trace": "<think>\nOkay, let's look at the original query and the previous attempt. The user wants to optimize this query for PostgreSQL. The main goal is to reduce execution cost while preserving the same result.\n\nFirst, the original query has three CTEs: RankedReturns, HighValueCustomers, and SalesSummary. The previous attempt tried to precompute the average purchase estimate to avoid a subquery in the HighValueCustomers CTE. But that attempt might have had issues with the JOINs or the structure.\n\nLooking at the original query, the SalesSummary is joined with date_dim on ws_ship_date_sk. In the previous rewrite, they joined web_sales with date_dim in the SalesSummary CTE. That's good because it filters by d_year = 2023 early, which can help with performance.\n\nWait, in the original query, the SalesSummary is grouped by ws_ship_date_sk, and then joined with date_dim. But in the previous attempt, they joined web_sales with date_dim in the SalesSummary CTE, which might have been better because it filters the data earlier. However, the WHERE clause in the SalesSummary CTE was moved to the main query, which might have caused the SalesSummary to include all data and then filter in the main query. That's a problem because the SalesSummary should already be filtered by d_year = 2023 to reduce the data processed.\n\nAnother thing: the HighValueCustomers CTE uses a subquery to get the average purchase estimate. The previous attempt tried to materialize that as a CTE, which is better because it avoids recalculating the average each time. But maybe the join conditions or the way the CTEs are structured can be optimized further.\n\nAlso, the main query has a LEFT JOIN with SalesSummary on d.d_date_sk = ss.d_date_sk. But since SalesSummary is already grouped by d_date_sk, maybe that's redundant. Wait, in the SalesSummary CTE, they joined web_sales with date_dim on ws_ship_date_sk = d_date_sk, and then grouped by d_date_sk. So the SalesSummary already has the date_dim's d_date_sk, which is the same as the date_dim in the main query. So joining on d.d_date_sk = ss.d_date_sk is correct.\n\nWait, in the original query, the SalesSummary is grouped by ws_ship_date_sk, which is the same as the date_dim's d_date_sk. So the SalesSummary already has the date information. Therefore, the main query's LEFT JOIN with date_dim is redundant because the SalesSummary already includes the date details. Wait, no. The original SalesSummary is from web_sales grouped by ws_ship_date_sk, which is a date_sk. Then, in the main query, they join date_dim on d_date_sk = ss.ws_ship_date_sk. But if the SalesSummary already has the date_sk, maybe they can just use that instead of joining with date_dim again. Wait, but the main query needs the sale_date, which is from date_dim. So the SalesSummary needs to include the date details. Therefore, joining with date_dim in the SalesSummary CTE is correct.\n\nWait, in the previous attempt, the SalesSummary CTE joined web_sales with date_dim on ws_ship_date_sk = d_date_sk, and then grouped by d_date_sk. That way, the SalesSummary already has the date information. Then, in the main query, joining with date_dim on d_date_sk = ss.d_date_sk is redundant because the SalesSummary already has the date details. Wait, no. The SalesSummary's d_date_sk is from date_dim, so the SalesSummary already has the date details. Therefore, the main query's LEFT JOIN with date_dim is unnecessary. Instead, the SalesSummary should already have the sale_date. So maybe the main query can just use the SalesSummary's date information instead of joining with date_dim again. That would reduce the number of joins.\n\nWait, the original query's SalesSummary is from web_sales grouped by ws_ship_date_sk. Then, in the main query, they join with date_dim on d_date_sk = ss.ws_ship_date_sk to get the sale_date. But if the SalesSummary already has the date details, maybe they can include the date information in the SalesSummary CTE. For example, in the SalesSummary CTE, instead of just grouping by ws_ship_date_sk, they can also select d.d_date as sale_date. That way, the main query doesn't need to join with date_dim again, which would save a join.\n\nSo, in the SalesSummary CTE, they can join with date_dim to get the sale_date, and then group by d_date_sk. That way, the SalesSummary already has the sale_date, and the main query can use that directly. That would eliminate the need to join with date_dim in the main query, reducing the number of joins and improving performance.\n\nAnother point: the HighValueCustomers CTE uses a subquery to get the average purchase estimate. The previous attempt tried to materialize that as a CTE, which is better. But maybe the join conditions can be optimized. Also, the original query uses a LEFT JOIN with HighValueCustomers on gender_rank = 1. Since gender_rank is 1, that's a specific filter, so maybe that can be handled in a subquery or CTE more efficiently.\n\nAlso, the main query has a LEFT JOIN with RankedReturns on cr_returning_customer_sk = hc.c_customer_sk. The RankedReturns is grouped by cr_returning_customer_sk and cr_item_sk. But since the main query is selecting high-value customers, maybe the RankedReturns can be filtered to only include those customers, which could reduce the data processed.\n\nPutting this all together, the main optimizations would be:\n\n1. Precompute the average purchase estimate in a CTE to avoid the subquery in HighValueCustomers.\n2. Join web_sales with date_dim in the SalesSummary CTE to include the sale_date, eliminating the need to join with date_dim in the main query.\n3. Ensure that all joins are properly structured to minimize the data processed at each step.\n4. Check if any redundant joins or subqueries can be removed or restructured.\n\nSo, the rewritten query would have the SalesSummary CTE include the sale_date from date_dim, and the main query would not need to join with date_dim again. Also, the HighValueCustomers CTE would use the precomputed average purchase estimate from the avg_purchase_estimate CTE. This should reduce the number of joins and subqueries, leading to better performance.\n\n</think>\n\nWITH avg_purchase_estimate AS (\n    SELECT AVG(cd_purchase_estimate) AS avg_purchase\n    FROM customer_demographics\n),\nRankedReturns AS (\n    SELECT \n        cr_returning_customer_sk,\n        cr_item_sk,\n        COUNT(*) AS total_returns,\n        SUM(cr_return_amount) AS total_refunded,\n        ROW_NUMBER() OVER (PARTITION BY cr_returning_customer_sk ORDER BY SUM(cr_return_amount) DESC) AS rn\n    FROM \n        catalog_returns\n    GROUP BY \n        cr_returning_customer_sk, cr_item_sk\n),\nHighValueCustomers AS (\n    SELECT \n        c.c_customer_sk,\n        CONCAT(c.c_first_name, ' ', c.c_last_name) AS full_name,\n        cd.cd_purchase_estimate,\n        ROW_NUMBER() OVER (PARTITION BY cd.cd_gender ORDER BY cd.cd_purchase_estimate DESC) AS gender_rank\n    FROM \n        customer c\n    JOIN \n        customer_demographics cd ON c.c_current_cdemo_sk = cd.cd_demo_sk\n    WHERE \n        cd.cd_purchase_estimate IS NOT NULL\n        AND cd.cd_purchase_estimate > (SELECT avg_purchase FROM avg_purchase_estimate)\n),\nSalesSummary AS (\n    SELECT \n        d.d_date_sk,\n        d.d_date AS sale_date,\n        SUM(ws.ws_net_paid) AS total_sales,\n        SUM(ws.ws_quantity) AS total_quantity\n    FROM \n        web_sales ws\n    JOIN \n        date_dim d ON ws.ws_ship_date_sk = d.d_date_sk\n    WHERE \n        d.d_year = 2023\n    GROUP BY \n        d.d_date_sk, d.d_date\n)\nSELECT \n    ss.sale_date,\n    ss.total_sales,\n    ss.total_quantity,\n    hc.full_name AS high_value_customer,\n    rr.total_returns,\n    rr.total_refunded\nFROM \n    SalesSummary ss\nLEFT JOIN \n    HighValueCustomers hc ON hc.gender_rank = 1\nLEFT JOIN \n    RankedReturns rr ON rr.cr_returning_customer_sk = hc.c_customer_sk \nORDER BY \n    ss.sale_date DESC, ss.total_sales DESC\nFETCH FIRST 100 ROWS ONLY",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 4608.513,
+      "optimized_ms": 1048.572,
+      "delta_ms": 3559.941,
+      "improvement_pct": 77.25,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 788868.7,
+      "optimized": 869035.39,
+      "reduced": false
+    },
+    "integrity": {
+      "hash_match": false
+    },
+    "inference_ms": 570448.2,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 2897.7,
+    "total_inference_ms": 573345.9,
+    "writer_inference_ms": 0.0,
+    "writer_tokens_in": 0,
+    "writer_tokens_out": 0,
+    "writer_calls": 0
+  },
+  "errors": [
+    "Integrity check failed: result hashes differ (S\u22601) \u2014 your rewrite returns different rows than the original. Common causes: converting IN/EXISTS to a plain JOIN without DISTINCT multiplies rows; changing the driving table in FROM alters the result set. Fix: use EXISTS or add DISTINCT when flattening subqueries into JOINs.",
+    "Integrity check failed: the rewrite returns a DIFFERENT number of rows (0 vs 100 in the original) \u2014 S\u22601, not an equivalent result set. Preserve the exact rows, or return the original UNCHANGED."
+  ],
+  "strategy": null,
+  "writer": null,
+  "strategy_attempts": 0,
+  "adherence": null,
+  "raw_sql": "WITH RankedReturns AS (\n    SELECT \n        cr_returning_customer_sk,\n        cr_item_sk,\n        COUNT(*) AS total_returns,\n        SUM(cr_return_amount) AS total_refunded,\n        ROW_NUMBER() OVER (PARTITION BY cr_returning_customer_sk ORDER BY SUM(cr_return_amount) DESC) AS rn\n    FROM \n        catalog_returns\n    GROUP BY \n        cr_returning_customer_sk, cr_item_sk\n),\nHighValueCustomers AS (\n    SELECT \n        c_customer_sk,\n        CONCAT(c_first_name, ' ', c_last_name) AS full_name,\n        cd_purchase_estimate,\n        ROW_NUMBER() OVER (PARTITION BY cd_gender ORDER BY cd_purchase_estimate DESC) AS gender_rank\n    FROM \n        customer c\n    JOIN \n        customer_demographics cd ON c.c_current_cdemo_sk = cd.cd_demo_sk\n    WHERE \n        cd_purchase_estimate IS NOT NULL\n    AND \n        cd_purchase_estimate > (\n            SELECT AVG(cd_purchase_estimate)\n            FROM customer_demographics\n        )\n),\nSalesSummary AS (\n    SELECT \n        ws_ship_date_sk,\n        SUM(ws_net_paid) AS total_sales,\n        SUM(ws_quantity) AS total_quantity\n    FROM \n        web_sales\n    GROUP BY \n        ws_ship_date_sk\n)\nSELECT \n    d.d_date AS sale_date,\n    ss.total_sales,\n    ss.total_quantity,\n    hc.full_name AS high_value_customer,\n    rr.total_returns,\n    rr.total_refunded\nFROM \n    date_dim d\nLEFT JOIN \n    SalesSummary ss ON d.d_date_sk = ss.ws_ship_date_sk\nLEFT JOIN \n    HighValueCustomers hc ON hc.gender_rank = 1\nLEFT JOIN \n    RankedReturns rr ON rr.cr_returning_customer_sk = hc.c_customer_sk \nWHERE \n    d.d_year = 2023\nORDER BY \n    sale_date DESC, ss.total_sales DESC\nFETCH FIRST 100 ROWS ONLY"
+}

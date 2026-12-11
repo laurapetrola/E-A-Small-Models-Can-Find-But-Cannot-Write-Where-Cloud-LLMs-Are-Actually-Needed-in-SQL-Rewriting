@@ -15,7 +15,9 @@ _schema_cache: dict | None = None
 
 
 def _clear_semantic_cache() -> None:
-    from src.pipeline.cache.semantic_cache import CACHE_DIR
+    from src.pipeline.cache.semantic_cache import CACHE_DIR, cache_disabled
+    if cache_disabled():   # inert cache ⇒ never touch .cache/semantic_cache (not even to clear it)
+        return
     if os.path.exists(CACHE_DIR):
         shutil.rmtree(CACHE_DIR)
         log.info("[schema_analyst] semantic cache cleared — cached SQL optimizations may be stale after schema change")

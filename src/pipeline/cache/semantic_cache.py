@@ -8,6 +8,14 @@ SUCCESS_SIMILARITY_THRESHOLD = 0.99  # near-exact match required — wrong SQL f
 FAILED_SIMILARITY_THRESHOLD = 0.99  # near-exact match required — suggestions from a different query may not apply
 
 
+def cache_disabled() -> bool:
+    """DISABLE_SEMANTIC_CACHE=on → the cache is fully INERT: no lookup (success or failed), no write, no clear.
+    Read on every call (not at import) so it follows the server's environment. Before this, only the
+    architect's success lookup honoured the flag: `lookup_failed` (router) still answered from disk and
+    `store`/`store_failed` still grew `index.pkl` during the matrix (95 → 122 docs in W2-16k)."""
+    return os.getenv("DISABLE_SEMANTIC_CACHE", "").strip().lower() in ("1", "true", "on", "yes")
+
+
 def _get_embeddings() -> OllamaEmbeddings:
     from src.connections import get_embedding_model
     return OllamaEmbeddings(
@@ -18,8 +26,12 @@ def _get_embeddings() -> OllamaEmbeddings:
 
 class SemanticCache:
     def __init__(self):
-        self._embeddings = _get_embeddings()
+        self._disabled = cache_disabled()
         self._store: FAISS | None = None
+        if self._disabled:
+            self._embeddings = None   # inert: do not even open the index on disk
+            return
+        self._embeddings = _get_embeddings()
         self._load()
 
     def _load(self):
@@ -54,6 +66,8 @@ class SemanticCache:
         return None
 
     def store(self, raw_sql: str, optimized_sql: str):
+        if self._disabled:
+            return
         doc = Document(page_content=raw_sql, metadata={"optimized_sql": optimized_sql, "failed": False})
         if self._store:
             self._store.add_documents([doc])
@@ -63,6 +77,8 @@ class SemanticCache:
         self._store.save_local(CACHE_DIR)
 
     def store_failed(self, raw_sql: str, suggestions: list[str]):
+        if self._disabled:
+            return
         doc = Document(page_content=raw_sql, metadata={"optimized_sql": None, "suggestions": suggestions, "failed": True})
         if self._store:
             self._store.add_documents([doc])

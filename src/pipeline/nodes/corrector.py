@@ -62,6 +62,26 @@ def _writer_which() -> str:
     return os.getenv("WRITER_BACKEND", "local").strip().lower()
 
 
+def local_writer_window() -> dict:
+    """Janela do escritor LOCAL (R2-D4, 2026-12-08). Opt-in, DESLIGADO por omissão.
+
+    Sem as variáveis, nada é passado ao Ollama e o escritor local herda o default do servidor
+    (Ollama 0.24.0: `num_ctx` 4.096 por VRAM) ⇒ todas as células antigas (L4, SL1, W1, W2, …) ficam
+    inalteradas. O controlo W2-16k liga só isto:
+      LOCAL_WRITER_NUM_CTX     — janela de contexto (prompt + saída), ex. 16384
+      LOCAL_WRITER_NUM_PREDICT — teto de tokens gerados; -1 = sem teto (= o default do Ollama), passado
+                                 EXPLÍCITO para ficar gravado no registo
+    ⛔ Nome próprio, ⛔ não `NUM_CTX`: o FIND (`connections.get_llm`) já fixa 16384 no código e não
+    pode ser confundido com o escritor. Inteiros inválidos ⇒ ValueError (falha alto, não silencioso).
+    """
+    out = {}
+    for env, key in (("LOCAL_WRITER_NUM_CTX", "num_ctx"), ("LOCAL_WRITER_NUM_PREDICT", "num_predict")):
+        v = (os.getenv(env) or "").strip()
+        if v:
+            out[key] = int(v)
+    return out
+
+
 def _coder_llm(which: str | None = None):
     """The CODE model. Seletor WRITER_BACKEND: local (qwen2.5-coder via ollama) | cloud (deepseek via API).
     Backward-compat com o toggle antigo (FORMALIZER_API_BASE/CORRECTOR_MODEL)."""
@@ -87,9 +107,33 @@ def _coder_llm(which: str | None = None):
         extra = {}
         if os.getenv("WRITER_REASONING", "on").strip().lower() in ("0", "false", "off", "no"):
             extra = {"thinking": {"type": "disabled"}}
-        return ChatOpenAI(model=model, base_url=base,
-                          api_key=os.getenv("KEY_DEEPSEEK") or os.getenv("FORMALIZER_API_KEY") or "",
-                          temperature=0, extra_body=extra or None)
+        # SECOND CLOUD WRITER (2026-09-21) — a writer from another vendor, to test whether the rescue
+        # is a property of `deepseek-v4-flash` or of cloud writers in general. Two knobs, both with
+        # defaults that leave every existing cell byte-identical:
+        #
+        # CLOUD_CODER_API_KEY_VAR — the NAME of the env var holding the key, never the key itself.
+        #   `KEY_DEEPSEEK` wins the fallback below, so a second vendor's key stored under any other
+        #   name would be silently ignored and the call sent with the DeepSeek key. Passing a name
+        #   keeps a single copy of the secret in .env and nothing secret in the launch scripts.
+        #
+        # CLOUD_CODER_TEMPERATURE — "0" by default. Reasoning models from some vendors reject any
+        #   non-default temperature; "default" omits the parameter. A rejected parameter fails every
+        #   call, which the store records as mechanics_failed — indistinguishable from a bad model.
+        key_var = (os.getenv("CLOUD_CODER_API_KEY_VAR") or "").strip()
+        api_key = (os.getenv(key_var) if key_var else None) \
+            or os.getenv("KEY_DEEPSEEK") or os.getenv("FORMALIZER_API_KEY") or ""
+        temp = (os.getenv("CLOUD_CODER_TEMPERATURE") or "0").strip().lower()
+        temp_kw = {} if temp in ("default", "none", "") else {"temperature": float(temp)}
+        # CLOUD_CODER_REASONING_EFFORT (2026-09-22) — the writer's reasoning depth, for providers
+        #   that expose it (OpenAI: low | medium | high). EMPTY by default = the parameter is not
+        #   sent and the model runs at its native setting, so every existing cell is unchanged.
+        #   Exists for ONE controlled test: the second-provider replication reached 9/21 against
+        #   flash's 16/21 while reasoning ~14x less per call. Same model, same cell, only this knob
+        #   moves — it separates "reasoning depth" from "provider", which that comparison cannot.
+        effort = (os.getenv("CLOUD_CODER_REASONING_EFFORT") or "").strip().lower()
+        effort_kw = {"reasoning_effort": effort} if effort else {}
+        return ChatOpenAI(model=model, base_url=base, api_key=api_key,
+                          extra_body=extra or None, **temp_kw, **effort_kw)
     from langchain_ollama import ChatOllama
     model = os.getenv("LOCAL_CODER_MODEL") or os.getenv("CORRECTOR_MODEL") or "qwen2.5-coder:7b"
     # WRITER_REASONING also applies to the LOCAL writer (added 2026-08-18).
@@ -104,7 +148,7 @@ def _coder_llm(which: str | None = None):
     # REASONING, not capacity. Ollama treats think:false as the default on non-thinking models, so
     # passing it is safe either way.
     kwargs = {"model": model, "base_url": os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
-              "temperature": 0}
+              "temperature": 0, **local_writer_window()}
     _r = os.getenv("WRITER_REASONING", "").strip().lower()
     if _r in ("0", "false", "off", "no"):
         kwargs["reasoning"] = False
@@ -153,12 +197,27 @@ def corrector(state: PipelineState) -> PipelineState:
     _tok_in = int(state.get("writer_tokens_in") or 0)
     _tok_out = int(state.get("writer_tokens_out") or 0)
     _calls = int(state.get("writer_calls") or 0)
+    # TELEMETRIA POR CHAMADA (R2-D4, 2026-12-08). Os tokens acima são CUMULATIVOS por run ⇒ não dizem se
+    # UMA chamada encheu a janela. Por chamada: prompt_eval_count, eval_count e done_reason
+    # ("length" ⇒ a geração foi cortada). Só o backend Ollama devolve estes campos; na nuvem fica None.
+    _call_log = list(state.get("writer_call_log") or [])
+    # janela EFETIVA desta chamada, gravada em cada entrada (None = não passada ⇒ default do Ollama)
+    _win = local_writer_window() if _writer_which() == "local" else {}
 
     def _bill(resp):
         """Add one writer response to the running cost. Never raises: cost telemetry must not be able
         to break a rewrite. Local backends report nothing, and that is recorded faithfully as zero."""
         nonlocal _tok_in, _tok_out, _calls
         _calls += 1
+        try:
+            md = getattr(resp, "response_metadata", None) or {}
+            _call_log.append({"num_ctx": _win.get("num_ctx"), "num_predict": _win.get("num_predict"),
+                              "prompt_eval_count": md.get("prompt_eval_count"),
+                              "eval_count": md.get("eval_count"),
+                              "done_reason": md.get("done_reason"),
+                              "writer_ms": round((_time.monotonic() - _t0) * 1000.0, 1)})
+        except Exception:
+            pass
         try:
             u = getattr(resp, "usage_metadata", None) or {}
             if u:
@@ -264,7 +323,7 @@ def corrector(state: PipelineState) -> PipelineState:
     _gen = two_agent_mode() and bool(state.get("strategy"))   # modo GERAR (2-agentes) vs CORRIGIR (B1)
     base = {**state, "corrector_attempts": attempts, "attempt_history": hist,
             "writer_inference_ms": round(_writer_ms, 1), "writer_tokens_in": _tok_in,
-            "writer_tokens_out": _tok_out, "writer_calls": _calls}
+            "writer_tokens_out": _tok_out, "writer_calls": _calls, "writer_call_log": _call_log}
     # No-op / revert ao ORIGINAL → descarta. (No modo CORRIGIR, reverter ao botch também é no-op.)
     _revert = (_norm(repaired) == _norm(raw_sql)) if _gen else (_norm(repaired) in (_norm(broken), _norm(raw_sql)))
     if not repaired or _revert:

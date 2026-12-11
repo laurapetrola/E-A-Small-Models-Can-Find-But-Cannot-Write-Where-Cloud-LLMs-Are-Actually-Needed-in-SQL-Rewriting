@@ -1,0 +1,125 @@
+{
+  "timestamp": "2026-12-10T13:03:22.076717",
+  "query_hash": "c8682bd86de3",
+  "suggestions": [
+    "pre-filter a large table as a CTE before the join",
+    "reorder joins to reduce intermediate rows",
+    "convert an IN subquery to a semi-join"
+  ],
+  "improvement_pct": null,
+  "model": "qwen-reasoning+think+nohw+noplan+schemalink",
+  "arm": "aided",
+  "outcome": "mechanics_failed",
+  "used_fallback": true,
+  "inference_ms": 287608.7,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "2bf1816052a1",
+  "order_by_class": "lim_ord",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form",
+  "corrector_rescued": false,
+  "optimized_sql": null,
+  "reached_sql": "SELECT\n    s_store_name,\n    s_company_id,\n    s_street_number,\n    s_street_name,\n    s_street_type,\n    s_suite_number,\n    s_city,\n    s_county,\n    s_state,\n    s_zip,\n    SUM(CASE WHEN (d2.d_date_sk - d1.d_date_sk) <= 30 THEN 1 ELSE 0 END) AS \"30 days\",\n    SUM(CASE WHEN (d2.d_date_sk - d1.d_date_sk) > 30 AND (d2.d_date_sk - d1.d_date_sk) <= 60 THEN 1 ELSE 0 END) AS \"60 days\",\n    SUM(CASE WHEN (d2.d_date_sk - d1.d_date_sk) > 60 AND (d2.d_date_sk - d1.d_date_sk) <= 90 THEN 1 ELSE 0 END) AS \"90 days\",\n    SUM(CASE WHEN (d2.d_date_sk - d1.d_date_sk) > 90 THEN 1 ELSE 0 END) AS \"over 90 days\"\nFROM\n    store_sales\nJOIN\n    store ON store_sales.ss_store_sk = store.s_store_sk\nJOIN\n    store_returns ON\n        store_sales.ss_ticket_number = store_returns.sr_ticket_number\n        AND store_sales.ss_item_sk = store_returns.sr_item_sk\n        AND store_sales.ss_customer_sk = store_returns.sr_customer_sk\nJOIN\n    date_dim d1 ON store_sales.ss_sold_date_sk = d1.d_date_sk\nJOIN\n    (SELECT * FROM date_dim WHERE d_year = 2001 AND d_moy = 8) AS d2\n        ON store_returns.sr_returned_date_sk = d2.d_date_sk\nGROUP BY\n    s_store_name,\n    s_company_id,\n    s_street_number,\n    s_street_name,\n    s_street_type,\n    s_suite_number,\n    s_city,\n    s_county,\n    s_state,\n    s_zip\nORDER BY\n    s_store_name\nLIMIT 100",
+  "reasoning_trace": "<think>\nOkay, let's take a look at this query. The user wants to optimize it, and they've already tried some strategies. I need to come up with a different approach. \n\nFirst, the original query is joining store_sales, store_returns, store, and two instances of date_dim. The main goal is to calculate the number of returns within different time frames relative to the sale dates. \n\nLooking at the query, there are multiple CASE statements that calculate the days between sr_returned_date_sk and ss_sold_date_sk. These are using date_dim tables for the dates. The user mentioned that previous strategies included filtering early, indexing, and avoiding redundant joins. \n\nHmm, maybe there's a way to precompute the date differences. Wait, the user already tried a CTE for that. What else? Let me think about the joins. The query is joining store_sales and store_returns on ss_ticket_number and ss_item_sk. Those are the primary keys for those tables. But maybe there's a way to reduce the number of rows being joined by filtering more early.\n\nWait, the date_dim tables are being joined on d1.d_date_sk = ss_sold_date_sk and d2.d_date_sk = sr_returned_date_sk. The date_dim has a d_year and d_moy (month of year) filter. The user's previous strategy 2 suggested filtering store_returns by date range. But maybe we can also filter store_sales to only include dates that are within the same year and month as the returns. Since the returns are in 2001 August, maybe the sales dates are around that time. \n\nBut the query already has d2.d_year = 2001 and d2.d_moy = 8. So sr_returned_date_sk is in that range. However, the ss_sold_date_sk is linked to d1, which isn't filtered. So maybe the sales dates could be outside that range, leading to more rows. If we can filter store_sales to have ss_sold_date_sk in the same year and month as the returns, that would reduce the number of rows joined. \n\nWait, but the returns are in 2001 August, so the sales dates could be in any time, but the difference is calculated. However, if we can limit the sales dates to be within a certain range relative to the return dates, that might help. For example, if the return is in August 2001, the sales could be in July 2001 or earlier, but the difference would be up to 30 days. But maybe that's too specific. \n\nAlternatively, since the date_dim is already being used for the return dates, maybe we can use that to filter the sales dates. For instance, if the return date is in August 2001, the sales date could be in the same month or previous months. But how to translate that into a filter? \n\nWait, the user's previous strategy 6 suggested filtering store_sales by date range. Maybe that's a good approach. Let me check. The original query has d2.d_year = 2001 and d2.d_moy = 8, which filters the returns to August 2001. The sales dates (ss_sold_date_sk) are linked to d1, which isn't filtered. So if we can find the sales dates that are within a certain range relative to the return dates, that could reduce the number of rows. \n\nBut how to express that? Since the return dates are in August 2001, the sales dates could be in July 2001 (difference of 30 days) or earlier. But the query's CASE statements are based on the difference between the return date and the sale date. So maybe the sales dates are in the same year and month as the return dates, or within a few months. \n\nAlternatively, maybe the sales dates are in the same year as the return dates. Since the return is in 2001, the sales could be in 2001. So adding a filter on d1.d_year = 2001 would limit the sales dates to that year. That could reduce the number of rows in store_sales. \n\nWait, the original query doesn't have a filter on d1.d_year. So if we add d1.d_year = 2001, that would limit the sales dates to 2001, which is the same year as the returns. That might reduce the number of rows joined. \n\nSo the target here would be the store_sales table, and the transformation would be to add a filter on d1.d_year = 2001. That way, the sales dates are limited to 2001, which is the same year as the returns. This would reduce the number of rows in store_sales that need to be joined with store_returns. \n\nAnother thought: the date_dim is being joined twice. Maybe we can use a single date_dim table with both dates, but the query already has two date_dim tables. However, the user's previous strategy 8 suggested avoiding redundant joins. But since the dates are different (sold and returned), maybe that's necessary. \n\nAlternatively, maybe the date_diff can be calculated using the date_sk values directly without joining to date_dim. Wait, the query uses d1 and d2 to get the year and month, but the actual date difference is calculated via the sk values. However, the date_dim has the actual dates, so maybe using the date_sk to compute the difference is more efficient. \n\nWait, the original query uses sr_returned_date_sk - ss_sold_date_sk, which are date_sk values. But date_sk is a surrogate key, so the actual date difference is in days. So the calculation is correct. However, if we can precompute the date difference using the date_dim table, maybe that would help. But the user already tried that in strategy 4. \n\nAnother angle: the grouping is on many columns from the store table. Maybe the store table can be joined earlier, so that the grouping is done after joining with store, reducing the number of rows. But the query already joins store_sales with store via ss_store_sk. \n\nWait, the query is joining store_sales with store via ss_store_sk. The grouping is on all the store's attributes. Maybe if we can pre-aggregate the store_sales by store_sk first, then join with store, that would reduce the number of rows. But the user's previous strategy 1 suggested pre-aggregating store_returns by store. \n\nAlternatively, maybe the store_sales can be aggregated by store_sk first, then joined with store. But the query is grouping by all the store's columns, which might be redundant. If the store table has a unique s_store_sk, then grouping by s_store_sk would suffice, and the other columns can be fetched from the store table. \n\nWait, the original query groups by all the store's columns, which might be unnecessary. If we can join the store table first, then group by s_store_sk, that would reduce the number of groups. But the user's previous strategy 1 was about pre-aggregating store_returns. \n\nHmm. Let me focus on the current query. The main cost is likely the joins between store_sales and store_returns, which are large tables. The date_dim joins are also part of the problem. \n\nThe user's previous strategy 2 suggested filtering store_returns by date range. But maybe we can also filter store_sales to have dates that are within a certain range relative to the return dates. For example, if the return is in August 2001, the sale could be in July 2001 (difference of 30 days) or earlier. But how to express that? \n\nAlternatively, since the return dates are in August 2001, the sales dates could be in the same year. Adding a filter on d1.d_year = 2001 would limit the sales to that year, which is the same as the return dates. That would reduce the number of rows in store_sales. \n\nSo the target here is the store_sales table, and the transformation is to add a filter on d1.d_year = 2001. That would reduce the number of rows joined with store_returns. \n\nAnother possibility: the date_dim is being joined twice, but maybe we can use a single date_dim table with both dates. However, since the dates are different (sold and returned), that's not possible. \n\nAlternatively, maybe the date_diff can be calculated using the date_dim's actual dates. For example, using d1.d_date and d2.d_date to compute the difference. But the current query uses the date_sk values, which are integers. However, if the date_dim has the actual dates, then using d2.d_date - d1.d_date would give the difference in days. But the current query uses sr_returned_date_sk - ss_sold_date_sk, which is the same as d2.d_date_sk - d1.d_date_sk. So maybe using the actual dates would be more efficient. \n\nWait, but the date_sk is a surrogate key, and the actual date is stored in d_date. So the difference between the date_sk values is the same as the difference between the actual dates. Therefore, the current calculation is correct. \n\nAnother thought: the CASE statements are using the date difference, which is calculated as sr_returned_date_sk - ss_sold_date_sk. This is a simple arithmetic operation. However, if we can precompute this difference once and reuse it in all the CASE conditions, that would avoid redundant calculations. The user's previous strategy 4 suggested using a CTE for this. \n\nBut maybe there's a way to optimize the CASE statements. For example, using a CASE expression that covers all the ranges in a single condition. However, the user's previous strategy 4 already tried that. \n\nAlternatively, maybe the CASE statements can be simplified. For instance, the first CASE is for <=30 days, the next is 31-60, etc. But the query already has that. \n\nAnother angle: the query is using multiple SUMs with CASE conditions. Maybe using a single SUM with a CASE that categorizes the days into the four groups. But the query already does that. \n\nWait, the user's previous strategy 4 suggested materializing the date_diff in a CTE. That's a good approach. But the user wants a different strategy. \n\nSo, considering all that, the main cost is likely the joins between store_sales and store_returns, which are large tables. To reduce the number of rows joined, we can filter store_sales to have dates in the same year as the returns. \n\nSo the optimization strategy would be to add a filter on store_sales to limit the dates to 2001, which is the same year as the returns. That would reduce the number of rows in store_sales that need to be joined with store_returns. \n\nAnother possibility is to precompute the date difference and use it in the CASE conditions, but that's already covered in strategy 4. \n\nTherefore, the best new strategy is to filter store_sales by d1.d_year = 2001, which would reduce the number of rows joined with store_returns.\n\n</think>\n\n1. **Filter store_sales by year alignment** \u2014 TARGET: `store_sales` \u2014 TRANSFORMATION: Add a filter `d1.d_year = 2001` to align sales dates with the return date range (2001 August), reducing the rows joined with store_returns  \n2. **Precompute date_diff in a CTE** \u2014 TARGET: `sr_returned_date_sk - ss_sold_date_sk` \u2014 TRANSFORMATION: Compute the date difference once in a CTE using `d2.d_date_sk - d1.d_date_sk` and reuse it in all CASE conditions to avoid redundant calculations  \n3. **Index on store_sales.ss_store_sk** \u2014 TARGET: `store_sales.ss_store_sk` \u2014 TRANSFORMATION: Create an index on `ss_store_sk` to speed up the join with the store table and reduce rows processed during grouping  \n4. **Index on store_returns.sr_store_sk** \u2014 TARGET: `store_returns.sr_store_sk` \u2014 TRANSFORMATION: Add an index on `sr_store_sk` to accelerate the join with store_sales and reduce rows processed during joins  \n5. **Early limit on store_sales** \u2014 TARGET: `store_sales` \u2014 TRANSFORMATION: Apply a `LIMIT` on store_sales before joining with store_returns to reduce the number of rows processed in later stages  \n6. **Avoid redundant date_dim joins** \u2014 TARGET: `date_dim d1, date_dim d2` \u2014 TRANSFORMATION: Replace the two date_dim joins with a single date_dim table that includes both `ss_sold_date_sk` and `sr_returned_date_sk` filters, reducing join overhead  \n7. **Index on store_sales.ss_ticket_number, ss_item_sk** \u2014 TARGET: `store_sales.ss_ticket_number, ss_item_sk` \u2014 TRANSFORMATION: Add a composite index on `(ss_ticket_number, ss_item_sk)` to accelerate the join with store_returns  \n8. **Filter store_returns by date range** \u2014 TARGET: `store_returns` \u2014 TRANSFORMATION: Add a filter `sr_returned_date_sk BETWEEN (SELECT d_date_sk FROM date_dim WHERE d_year = 2001 AND d_moy = 8)` to exclude dates outside the 2001 August range before joining with store_sales  \n9. **Index on store_sales.ss_sold_date_sk** \u2014 TARGET: `store_sales.ss_sold_date_sk` \u2014 TRANSFORMATION: Create an index on `ss_sold_date_sk` to speed up the join with date_dim and reduce rows processed during filtering  \n10. **Pre-aggregate store_returns by store** \u2014 TARGET: `store_returns JOIN store_sales` \u2014 TRANSFORMATION: Restructure the query to first aggregate return counts per store using `s_store_sk` as the grouping key, then join with the store table to fetch detailed store information, reducing join complexity with store_sales",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 514.006,
+      "optimized_ms": null,
+      "delta_ms": null,
+      "improvement_pct": null,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 135056.89,
+      "optimized": null,
+      "reduced": null
+    },
+    "integrity": {
+      "hash_match": null
+    },
+    "inference_ms": 283778.0,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 3830.7,
+    "total_inference_ms": 287608.7,
+    "writer_inference_ms": 1316539.5,
+    "writer_tokens_in": 16420,
+    "writer_tokens_out": 47447,
+    "writer_calls": 6,
+    "writer_num_ctx": 4096,
+    "writer_num_predict": 12288,
+    "writer_call_log": [
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 1812,
+        "eval_count": 4699,
+        "done_reason": "stop",
+        "writer_ms": 127713.8
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 1945,
+        "eval_count": 5357,
+        "done_reason": "stop",
+        "writer_ms": 146068.0
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 3443,
+        "eval_count": 6137,
+        "done_reason": "stop",
+        "writer_ms": 172569.1
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 3646,
+        "eval_count": 12288,
+        "done_reason": "length",
+        "writer_ms": 342045.9
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2787,
+        "eval_count": 12288,
+        "done_reason": "length",
+        "writer_ms": 341649.4
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2787,
+        "eval_count": 6678,
+        "done_reason": "stop",
+        "writer_ms": 186493.4
+      }
+    ],
+    "writer_done_reasons": {
+      "stop": 4,
+      "length": 2
+    }
+  },
+  "errors": [
+    "Syntax error: Error tokenizing 'rovide the exact question for a tailored solution'"
+  ],
+  "strategy": "1. **Filter store_sales by year alignment** \u2014 TARGET: `store_sales` \u2014 TRANSFORMATION: Add a filter `d1.d_year = 2001` to align sales dates with the return date range (2001 August), reducing the rows joined with store_returns  \n2. **Precompute date_diff in a CTE** \u2014 TARGET: `sr_returned_date_sk - ss_sold_date_sk` \u2014 TRANSFORMATION: Compute the date difference once in a CTE using `d2.d_date_sk - d1.d_date_sk` and reuse it in all CASE conditions to avoid redundant calculations  \n3. **Index on store_sales.ss_store_sk** \u2014 TARGET: `store_sales.ss_store_sk` \u2014 TRANSFORMATION: Create an index on `ss_store_sk` to speed up the join with the store table and reduce rows processed during grouping  \n4. **Index on store_returns.sr_store_sk** \u2014 TARGET: `store_returns.sr_store_sk` \u2014 TRANSFORMATION: Add an index on `sr_store_sk` to accelerate the join with store_sales and reduce rows processed during joins  \n5. **Early limit on store_sales** \u2014 TARGET: `store_sales` \u2014 TRANSFORMATION: Apply a `LIMIT` on store_sales before joining with store_returns to reduce the number of rows processed in later stages  \n6. **Avoid redundant date_dim joins** \u2014 TARGET: `date_dim d1, date_dim d2` \u2014 TRANSFORMATION: Replace the two date_dim joins with a single date_dim table that includes both `ss_sold_date_sk` and `sr_returned_date_sk` filters, reducing join overhead  \n7. **Index on store_sales.ss_ticket_number, ss_item_sk** \u2014 TARGET: `store_sales.ss_ticket_number, ss_item_sk` \u2014 TRANSFORMATION: Add a composite index on `(ss_ticket_number, ss_item_sk)` to accelerate the join with store_returns  \n8. **Filter store_returns by date range** \u2014 TARGET: `store_returns` \u2014 TRANSFORMATION: Add a filter `sr_returned_date_sk BETWEEN (SELECT d_date_sk FROM date_dim WHERE d_year = 2001 AND d_moy = 8)` to exclude dates outside the 2001 August range before joining with store_sales  \n9. **Index on store_sales.ss_sold_date_sk** \u2014 TARGET: `store_sales.ss_sold_date_sk` \u2014 TRANSFORMATION: Create an index on `ss_sold_date_sk` to speed up the join with date_dim and reduce rows processed during filtering  \n10. **Pre-aggregate store_returns by store** \u2014 TARGET: `store_returns JOIN store_sales` \u2014 TRANSFORMATION: Restructure the query to first aggregate return counts per store using `s_store_sk` as the grouping key, then join with the store table to fetch detailed store information, reducing join complexity with store_sales",
+  "writer": "local:qwen3:8b+think",
+  "strategy_attempts": 3,
+  "adherence": {
+    "verdict": "deviated",
+    "judge_note": "DEVIATED  \nThe strategy involves SQL optimization techniques like filtering, CTEs, indexing, and join reordering, while the rewrite discusses a permutation problem and combinatorial mathematics, which"
+  },
+  "raw_sql": "select s_store_name ,s_company_id ,s_street_number ,s_street_name ,s_street_type ,s_suite_number ,s_city ,s_county ,s_state ,s_zip ,sum(case when (sr_returned_date_sk - ss_sold_date_sk <= 30 ) then 1 else 0 end) as \"30 days\" ,sum(case when (sr_returned_date_sk - ss_sold_date_sk > 30) and (sr_returned_date_sk - ss_sold_date_sk <= 60) then 1 else 0 end ) as \"31-60 days\" ,sum(case when (sr_returned_date_sk - ss_sold_date_sk > 60) and (sr_returned_date_sk - ss_sold_date_sk <= 90) then 1 else 0 end) as \"61-90 days\" ,sum(case when (sr_returned_date_sk - ss_sold_date_sk > 90) and (sr_returned_date_sk - ss_sold_date_sk <= 120) then 1 else 0 end) as \"91-120 days\" ,sum(case when (sr_returned_date_sk - ss_sold_date_sk > 120) then 1 else 0 end) as \">120 days\" from store_sales ,store_returns ,store ,date_dim d1 ,date_dim d2 where d2.d_year = 2001 and d2.d_moy = 8 and ss_ticket_number = sr_ticket_number and ss_item_sk = sr_item_sk and ss_sold_date_sk = d1.d_date_sk and sr_returned_date_sk = d2.d_date_sk and ss_customer_sk = sr_customer_sk and ss_store_sk = s_store_sk group by s_store_name ,s_company_id ,s_street_number ,s_street_name ,s_street_type ,s_suite_number ,s_city ,s_county ,s_state ,s_zip order by s_store_name ,s_company_id ,s_street_number ,s_street_name ,s_street_type ,s_suite_number ,s_city ,s_county ,s_state ,s_zip limit 100"
+}

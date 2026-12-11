@@ -1,0 +1,108 @@
+{
+  "timestamp": "2026-12-10T15:20:10.588545",
+  "query_hash": "3505b74fb5bb",
+  "suggestions": [
+    "replace subquery with CTE for date_dim",
+    "replace subquery with CTE for store",
+    "join pushdown into CTE-based subquery",
+    "use CTEs to pre-filter and reduce join data",
+    "convert correlated subquery to join"
+  ],
+  "improvement_pct": 1.36,
+  "model": "qwen-reasoning+think+nohw+noplan+schemalink",
+  "arm": "aided",
+  "outcome": "no_gain",
+  "used_fallback": true,
+  "inference_ms": 573885.3,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "8385e7b0fd79",
+  "order_by_class": "nolimit",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form_corrected:local",
+  "corrector_rescued": true,
+  "optimized_sql": "SELECT c_last_name, c_first_name, c_salutation, c_preferred_cust_flag, ss_ticket_number, cnt\nFROM (\n    WITH date_dim_cte AS (\n        SELECT d_date_sk\n        FROM date_dim\n        WHERE d_dom BETWEEN 1 AND 2\n        AND d_year IN (2000, 2001, 2002)\n    ),\n    store_cte AS (\n        SELECT s_store_sk\n        FROM store\n        WHERE s_county = 'Williamson County'\n    ),\n    dj AS (\n        SELECT ss_ticket_number, ss_customer_sk, COUNT(*) AS cnt\n        FROM store_sales\n        JOIN date_dim_cte ON store_sales.ss_sold_date_sk = date_dim_cte.d_date_sk\n        JOIN store_cte ON store_sales.ss_store_sk = store_cte.s_store_sk\n        JOIN household_demographics ON store_sales.ss_hdemo_sk = household_demographics.hd_demo_sk\n        WHERE (household_demographics.hd_buy_potential = '1001-5000'\n            OR household_demographics.hd_buy_potential = '5001-10000')\n            AND household_demographics.hd_vehicle_count > 0\n            AND household_demographics.hd_dep_count / household_demographics.hd_vehicle_count > 1\n        GROUP BY ss_ticket_number, ss_customer_sk\n    )\n    SELECT *\n    FROM dj\n) AS dj\nJOIN customer ON dj.ss_customer_sk = customer.c_customer_sk\nWHERE cnt BETWEEN 1 AND 5\nORDER BY cnt DESC, c_last_name ASC",
+  "reached_sql": "SELECT c_last_name, c_first_name, c_salutation, c_preferred_cust_flag, ss_ticket_number, cnt\nFROM (\n    WITH date_dim_cte AS (\n        SELECT d_date_sk\n        FROM date_dim\n        WHERE d_dom BETWEEN 1 AND 2\n        AND d_year IN (2000, 2001, 2002)\n    ),\n    store_cte AS (\n        SELECT s_store_sk\n        FROM store\n        WHERE s_county = 'Williamson County'\n    ),\n    dj AS (\n        SELECT ss_ticket_number, ss_customer_sk, COUNT(*) AS cnt\n        FROM store_sales\n        JOIN date_dim_cte ON store_sales.ss_sold_date_sk = date_dim_cte.d_date_sk\n        JOIN store_cte ON store_sales.ss_store_sk = store_cte.s_store_sk\n        JOIN household_demographics ON store_sales.ss_hdemo_sk = household_demographics.hd_demo_sk\n        WHERE (household_demographics.hd_buy_potential = '1001-5000'\n            OR household_demographics.hd_buy_potential = '5001-10000')\n            AND household_demographics.hd_vehicle_count > 0\n            AND household_demographics.hd_dep_count / household_demographics.hd_vehicle_count > 1\n        GROUP BY ss_ticket_number, ss_customer_sk\n    )\n    SELECT *\n    FROM dj\n) AS dj\nJOIN customer ON dj.ss_customer_sk = customer.c_customer_sk\nWHERE cnt BETWEEN 1 AND 5\nORDER BY cnt DESC, c_last_name ASC",
+  "reasoning_trace": "<think>\nOkay, let's tackle this query optimization. First, I need to understand the original query. The user is selecting customer details and some counts from store_sales, joined with several other tables like date_dim, store, household_demographics, and customer. The main goal seems to be finding customers who have a certain number of transactions (cnt between 1 and 5) based on specific conditions.\n\nLooking at the query structure, there's a subquery that's joined with the customer table. The subquery groups by ss_ticket_number and ss_customer_sk, counting the number of transactions. Then, the outer query filters those counts and joins with the customer table.\n\nFirst, I notice that the subquery is using multiple tables: store_sales, date_dim, store, and household_demographics. The joins are on several conditions. The date_dim is filtered for d_dom between 1 and 2, which probably narrows down to specific days. The household_demographics has conditions on hd_buy_potential and hd_vehicle_count. Also, there's a case statement that might be causing some complexity.\n\nOne thing that stands out is the repeated use of the same tables in the subquery. For example, the store_sales is joined with date_dim, store, and household_demographics. Maybe some of these joins can be optimized by filtering earlier or using indexes. Also, the date_dim is being filtered for d_dom between 1 and 2, which might be a small subset, so that could be a good candidate for early filtering.\n\nAnother point is the case statement in the WHERE clause. The case when hd_vehicle_count > 0 then hd_dep_count / hd_vehicle_count else null end > 1. This might be computationally expensive because it's a conditional calculation. Maybe rewriting this as a condition without the case statement could help. For example, hd_dep_count / hd_vehicle_count > 1, but ensuring that hd_vehicle_count is not zero. However, since the previous condition already checks hd_vehicle_count > 0, maybe that's redundant. Wait, the original condition has hd_vehicle_count > 0, so the case statement is only evaluating when that's true. So perhaps the case can be simplified to hd_dep_count / hd_vehicle_count > 1, but I need to check if that's equivalent. Since the case is only when hd_vehicle_count > 0, then the division is safe. So replacing the case with the division directly might be more efficient.\n\nAlso, the store.s_county is in a list of four 'Williamson County's. Since it's the same value repeated, maybe it's better to just use 'Williamson County' once. That's a minor optimization but could save some processing.\n\nLooking at the joins, the subquery is joining store_sales with date_dim, store, and household_demographics. The date_dim is filtered for d_year in (2000, 2001, 2002). Maybe pre-filtering the date_dim to those years first would reduce the number of rows early on, which could speed up the joins.\n\nAnother thing is the grouping in the subquery. The group by is on ss_ticket_number and ss_customer_sk. Since the count is being done, maybe there's a way to use a window function or a different aggregation approach, but I'm not sure. Alternatively, ensuring that the joins are done with the most restrictive conditions first could help.\n\nThe outer query is joining the subquery result with the customer table on ss_customer_sk = c_customer_sk. Since the subquery already has ss_customer_sk, this join is straightforward. However, if the subquery can be optimized to reduce the number of rows early, that would help the join with the customer table.\n\nAlso, the final order by is on cnt desc and c_last_name asc. Since cnt is derived from the count, maybe using an index on the customer table for c_last_name could help with the sorting, but that's more about the final sort than the query execution plan.\n\nNow, considering the database setup: PostgreSQL 16.16 with hypopg and pg_trgm extensions. Hypopg is for creating indexes on queries, which might help with certain joins. pg_trgm is for text similarity, which might not be directly relevant here unless there are text columns involved, but the query seems to be on numeric and date fields.\n\nSo, possible optimizations:\n\n1. **Early Filtering on date_dim**: Since date_dim is joined with store_sales and filtered for d_dom between 1 and 2 and d_year in (2000, 2001, 2002), maybe pre-filtering date_dim to those years and days first would reduce the number of rows early. This could be done by creating a CTE or subquery that filters date_dim first.\n\n2. **Simplify the Case Statement**: Replace the case statement with a direct division condition. Since hd_vehicle_count is already > 0, the case can be simplified to hd_dep_count / hd_vehicle_count > 1. This might be more efficient as it avoids the case logic.\n\n3. **Remove Redundant Store County Filter**: The store.s_county is in a list of four identical values. Changing it to 'Williamson County' once would make the condition simpler and faster.\n\n4. **Index on household_demographics**: The household_demographics table is joined with store_sales and has conditions on hd_buy_potential, hd_vehicle_count, and hd_dep_count. Creating an index on these columns could speed up the join and filtering.\n\n5. **Materialize Subquery**: If the subquery is expensive, materializing it into a CTE or temporary table might help, especially if it's used multiple times. However, in this case, it's only used once, so maybe not necessary.\n\n6. **Use of Hypopg**: Since hypopg is available, creating a hypopg index on the join conditions between store_sales and date_dim, store, and household_demographics could improve join performance.\n\n7. **Filtering in Join Conditions**: Ensure that the most restrictive conditions are applied first in the join clauses. For example, applying the date_dim filters first before joining with other tables.\n\n8. **Avoiding Redundant Joins**: Check if all joins are necessary. For example, if the store table is only used for s_county, maybe there's a way to get that info without joining with store, but given the schema, it's likely necessary.\n\nPutting this all together, the main optimizations would be:\n\n- Early filtering on date_dim to reduce rows.\n- Simplifying the case statement.\n- Removing redundant store county filter.\n- Indexing on household_demographics for the relevant columns.\n- Using hypopg to create indexes on join conditions.\n\n</think>\n\n1. **Early Filtering on date_dim** \u2014 TARGET: `date_dim.d_date_sk` \u2014 TRANSFORMATION: Pre-filter `date_dim` for `d_dom BETWEEN 1 AND 2` and `d_year IN (2000, 2001, 2002)` to reduce join rows early.  \n2. **Simplify Case Logic** \u2014 TARGET: `household_demographics.hd_dep_count / hd_vehicle_count` \u2014 TRANSFORMATION: Replace the `CASE` statement with `hd_dep_count / hd_vehicle_count > 1` (since `hd_vehicle_count > 0` is already enforced).  \n3. **Remove Redundant Store County Filter** \u2014 TARGET: `store.s_county` \u2014 TRANSFORMATION: Replace `IN ('Williamson County', ...)` with `= 'Williamson County'` (repeated values are redundant).  \n4. **Index on household_demographics** \u2014 TARGET: `household_demographics.hd_buy_potential, hd_vehicle_count, hd_dep_count` \u2014 TRANSFORMATION: Create a composite index on these columns to accelerate filtering.  \n5. **Materialize Subquery** \u2014 TARGET: Subquery in `FROM` clause \u2014 TRANSFORMATION: Rewrite as a Common Table Expression (CTE) to allow query planner to optimize join order and avoid repeated scans.  \n6. **Hypopg Index on Join Keys** \u2014 TARGET: `store_sales.ss_sold_date_sk, ss_store_sk, ss_hdemo_sk` \u2014 TRANSFORMATION: Use `hypopg` to create an index on these join keys for faster lookups.  \n7. **Filter Join Conditions First** \u2014 TARGET: Join between `store_sales` and `household_demographics` \u2014 TRANSFORMATION: Apply `hd_buy_potential` and `hd_vehicle_count` filters before joining to reduce row counts.  \n8. **Avoid Redundant Joins** \u2014 TARGET: `store` table \u2014 TRANSFORMATION: If `s_county` is only needed for filtering, consider pre-filtering `store` before joining with `store_sales`.",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 2317.977,
+      "optimized_ms": 2286.406,
+      "delta_ms": 31.571,
+      "improvement_pct": 1.36,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 1345199.28,
+      "optimized": 1345107.23,
+      "reduced": true
+    },
+    "integrity": {
+      "hash_match": true
+    },
+    "inference_ms": 571194.7,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 1,
+    "labeler_inference_ms": 2690.6,
+    "total_inference_ms": 573885.3,
+    "writer_inference_ms": 224814.3,
+    "writer_tokens_in": 6830,
+    "writer_tokens_out": 8319,
+    "writer_calls": 4,
+    "writer_num_ctx": 4096,
+    "writer_num_predict": 12288,
+    "writer_call_log": [
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 1601,
+        "eval_count": 1786,
+        "done_reason": "stop",
+        "writer_ms": 48105.8
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 1601,
+        "eval_count": 1786,
+        "done_reason": "stop",
+        "writer_ms": 48154.8
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 1400,
+        "eval_count": 2160,
+        "done_reason": "stop",
+        "writer_ms": 57279.8
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2228,
+        "eval_count": 2587,
+        "done_reason": "stop",
+        "writer_ms": 71274.0
+      }
+    ],
+    "writer_done_reasons": {
+      "stop": 4
+    }
+  },
+  "errors": [],
+  "strategy": "1. **Early Filtering on date_dim** \u2014 TARGET: `date_dim.d_date_sk` \u2014 TRANSFORMATION: Pre-filter `date_dim` for `d_dom BETWEEN 1 AND 2` and `d_year IN (2000, 2001, 2002)` to reduce join rows early.  \n2. **Simplify Case Logic** \u2014 TARGET: `household_demographics.hd_dep_count / hd_vehicle_count` \u2014 TRANSFORMATION: Replace the `CASE` statement with `hd_dep_count / hd_vehicle_count > 1` (since `hd_vehicle_count > 0` is already enforced).  \n3. **Remove Redundant Store County Filter** \u2014 TARGET: `store.s_county` \u2014 TRANSFORMATION: Replace `IN ('Williamson County', ...)` with `= 'Williamson County'` (repeated values are redundant).  \n4. **Index on household_demographics** \u2014 TARGET: `household_demographics.hd_buy_potential, hd_vehicle_count, hd_dep_count` \u2014 TRANSFORMATION: Create a composite index on these columns to accelerate filtering.  \n5. **Materialize Subquery** \u2014 TARGET: Subquery in `FROM` clause \u2014 TRANSFORMATION: Rewrite as a Common Table Expression (CTE) to allow query planner to optimize join order and avoid repeated scans.  \n6. **Hypopg Index on Join Keys** \u2014 TARGET: `store_sales.ss_sold_date_sk, ss_store_sk, ss_hdemo_sk` \u2014 TRANSFORMATION: Use `hypopg` to create an index on these join keys for faster lookups.  \n7. **Filter Join Conditions First** \u2014 TARGET: Join between `store_sales` and `household_demographics` \u2014 TRANSFORMATION: Apply `hd_buy_potential` and `hd_vehicle_count` filters before joining to reduce row counts.  \n8. **Avoid Redundant Joins** \u2014 TARGET: `store` table \u2014 TRANSFORMATION: If `s_county` is only needed for filtering, consider pre-filtering `store` before joining with `store_sales`.",
+  "writer": "local:qwen3:8b+think",
+  "strategy_attempts": 3,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe rewrite applies the strategy's main technique of materializing subqueries via CTEs (rule 5) and also implements early filtering on `date_dim` (rule 1) and simplifies the `CASE` logic (r"
+  },
+  "raw_sql": "select c_last_name ,c_first_name ,c_salutation ,c_preferred_cust_flag ,ss_ticket_number ,cnt from (select ss_ticket_number ,ss_customer_sk ,count(*) cnt from store_sales,date_dim,store,household_demographics where store_sales.ss_sold_date_sk = date_dim.d_date_sk and store_sales.ss_store_sk = store.s_store_sk and store_sales.ss_hdemo_sk = household_demographics.hd_demo_sk and date_dim.d_dom between 1 and 2 and (household_demographics.hd_buy_potential = '1001-5000' or household_demographics.hd_buy_potential = '5001-10000') and household_demographics.hd_vehicle_count > 0 and case when household_demographics.hd_vehicle_count > 0 then household_demographics.hd_dep_count/ household_demographics.hd_vehicle_count else null end > 1 and date_dim.d_year in (2000,2000+1,2000+2) and store.s_county in ('Williamson County','Williamson County','Williamson County','Williamson County') group by ss_ticket_number,ss_customer_sk) dj,customer where ss_customer_sk = c_customer_sk and cnt between 1 and 5 order by cnt desc, c_last_name asc"
+}

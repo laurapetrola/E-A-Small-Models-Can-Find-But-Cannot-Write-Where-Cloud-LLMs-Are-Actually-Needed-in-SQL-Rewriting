@@ -1,0 +1,127 @@
+{
+  "timestamp": "2026-12-09T23:51:37.449368",
+  "query_hash": "4d51a0b2a8bc",
+  "suggestions": [
+    "pre-filter a large table as a CTE before the join",
+    "use LEFT JOIN with IS NULL to replace NOT EXISTS",
+    "convert IN subquery to semi-join",
+    "convert IN subquery to a CTE",
+    "create CTE for date_dim filter"
+  ],
+  "improvement_pct": 86.15,
+  "model": "qwen-reasoning+think+nohw+noplan+schemalink",
+  "arm": "aided",
+  "outcome": "equivalence_failed_semantic",
+  "used_fallback": true,
+  "inference_ms": 158956.2,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "4da3749bcf8d",
+  "order_by_class": "lim_ord",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form",
+  "corrector_rescued": false,
+  "optimized_sql": null,
+  "reached_sql": "WITH date_dim_2002 AS (SELECT d_date_sk FROM date_dim WHERE d_year = 2002 AND d_moy BETWEEN 1 AND 3),  \nstore_sales_filtered AS (SELECT * FROM store_sales WHERE ss_sold_date_sk IN (SELECT d_date_sk FROM date_dim_2002)),  \nweb_sales_filtered AS (SELECT * FROM web_sales WHERE ws_sold_date_sk IN (SELECT d_date_sk FROM date_dim_2002)),  \ncatalog_sales_filtered AS (SELECT * FROM catalog_sales WHERE cs_sold_date_sk IN (SELECT d_date_sk FROM date_dim_2002))  \nSELECT cd.cd_gender, cd.cd_marital_status, cd.cd_education_status, COUNT(*) AS cnt1, cd.cd_purchase_estimate, COUNT(*) AS cnt2, cd.cd_credit_rating, COUNT(*) AS cnt3  \nFROM customer c  \nJOIN customer_address ca ON c.c_current_addr_sk = ca.ca_address_sk  \nJOIN customer_demographics cd ON c.c_current_cdemo_sk = cd.cd_demo_sk  \nLEFT JOIN store_sales_filtered ss ON c.c_customer_sk = ss.ss_customer_sk  \nLEFT JOIN web_sales_filtered ws ON c.c_customer_sk = ws.ws_bill_customer_sk  \nLEFT JOIN catalog_sales_filtered cs ON c.c_customer_sk = cs.cs_ship_customer_sk  \nWHERE ca.ca_state IN ('IL', 'TX', 'ME')  \nAND ss.ss_customer_sk IS NULL  \nAND ws.ws_bill_customer_sk IS NULL  \nAND cs.cs_ship_customer_sk IS NULL  \nGROUP BY cd.cd_gender, cd.cd_marital_status, cd.cd_education_status, cd.cd_purchase_estimate, cd.cd_credit_rating  \nORDER BY cd.cd_gender, cd.cd_marital_status, cd.cd_education_status, cd.cd_purchase_estimate  \nLIMIT 100",
+  "reasoning_trace": "<think>\nOkay, let's tackle this query optimization problem. The user wants me to identify the main cost drivers and suggest a different strategy than the previous one. Let me start by understanding the original query and the previous strategies.\n\nThe original query is selecting customer demographics data, counting various metrics, and filtering customers based on their addresses and excluding those who have made purchases in specific sales channels (store, web, catalog) during certain dates. The previous strategies focused on pre-filtering sales tables, using CTEs for date_dim, early filtering on customer_address, converting EXISTS to joins, and indexing demographics joins.\n\nNow, I need to think of a different approach. Let me look for other potential bottlenecks. The query has multiple subqueries with EXISTS and NOT EXISTS conditions. These subqueries are checking for the presence of sales records in different tables. Since these are correlated subqueries (they reference the customer table), they might be causing repeated scans of the sales tables.\n\nAnother thing is the use of multiple NOT EXISTS conditions. Each of these could be causing the database to scan the sales tables multiple times. Maybe we can combine these conditions into a single anti-join or use a common table expression (CTE) to avoid redundant checks.\n\nWait, the previous strategy already suggested replacing EXISTS with anti-joins. So maybe another angle is to materialize the date_dim filter. The date_dim is used in all three sales subqueries with the same d_year and d_moy conditions. Instead of joining date_dim each time, perhaps we can precompute the date_sk values and use them in the sales tables. That way, we avoid joining date_dim multiple times.\n\nAlternatively, since the sales tables are joined with date_dim, maybe we can filter the sales tables first by the date conditions and then join with customer. But the previous strategy already mentioned that. So maybe another approach is to use a CTE for the date_dim filtered by the required year and month, then join that with the sales tables. That way, each sales table join would reference the same filtered date_dim, reducing redundant joins.\n\nWait, the previous strategy did suggest a CTE for date_dim. So maybe another idea is to use a hash join or merge join for the sales tables with the customer, but I'm not sure. Alternatively, since the sales tables are being checked for existence, maybe we can use a single subquery that combines all three sales tables and checks for the customer's presence in any of them. But the original query has NOT EXISTS for all three, so the customer should not have any sales in any of the channels during that period. So combining them into a single subquery might reduce the number of joins.\n\nWait, the original query has three NOT EXISTS conditions: one for web_sales, one for catalog_sales, and one for store_sales. Each of these is a separate subquery. If we can combine these into a single subquery that checks for the customer's presence in any of the sales tables, that would reduce the number of subqueries and potentially improve performance. For example, using a UNION ALL or a single JOIN that checks across all three sales tables. However, the original query uses NOT EXISTS for each, so combining them might not be straightforward. But maybe using a CTE that includes all three sales tables filtered by the date conditions and then checking for the customer's presence in that combined set.\n\nAnother thought: the customer is being joined with customer_address and customer_demographics. The customer_address has a filter on ca_state. Maybe the customer_address can be pre-filtered to only include those states, then joined with customer, which would reduce the number of rows early on. The previous strategy already mentioned this, so perhaps another angle is to ensure that the joins are optimized with indexes on the relevant columns.\n\nWait, the previous strategy included an index on cd_demo_sk and c_current_cdemo_sk. Maybe another index on the customer table's c_customer_sk, since it's used in the joins with sales tables. Or perhaps the customer_address's ca_address_sk is used in the join with customer, so an index on that column could help.\n\nAlternatively, considering the large number of rows in the sales tables (like store_sales has 57 million rows), the subqueries might be scanning large portions of these tables. If we can filter the sales tables first by the date conditions (d_year=2002 and d_moy between 1 and 3), then join with customer, that would reduce the number of rows processed. The previous strategy suggested this, but maybe there's a way to further optimize by using a CTE for the filtered sales tables.\n\nWait, the previous strategy already suggested pre-filtering the sales tables. So perhaps another approach is to use a materialized view for the filtered sales data, but since the user is using PostgreSQL and the previous strategy didn't mention that, maybe it's not applicable here.\n\nAnother idea: the query has a LIMIT 100 at the end. Maybe the initial joins and subqueries can be optimized to reduce the number of rows early, so that the final grouping and counting can be done on a smaller dataset. For example, if we can filter out customers who have sales in any of the channels early, that would reduce the number of rows in the main query.\n\nWait, the main query is selecting customers who do not have any sales in the specified channels during the given dates. So the NOT EXISTS conditions are filtering out those customers. If we can compute this set of customers first, then join with the demographics, that might be more efficient. For example, using a CTE that computes the set of customers without sales in any of the channels, then joining that with customer_demographics and customer_address.\n\nSo the plan would be to create a CTE that selects the customer_sk where they don't have any sales in the three channels during the specified dates. Then, join this CTE with customer_address and customer_demographics. This way, the main query can work with a smaller set of customers, reducing the number of rows processed in the joins and aggregations.\n\nThis approach would avoid the multiple NOT EXISTS subqueries and instead use a single anti-join or a CTE that combines all three sales tables. This could reduce the number of subquery executions and improve performance by focusing on the filtered customer set first.\n\n</think>\n\n1. **Materialize Filtered Sales Data** \u2014 TARGET: `store_sales`, `web_sales`, `catalog_sales` \u2014 TRANSFORMATION: Pre-filter each sales table by `d_year = 2002` and `d_moy between 1 and 3` using a CTE, then join with customer to avoid redundant date_dim joins and reduce row counts early.  \n2. **Combine Anti-Join Logic** \u2014 TARGET: `store_sales`, `web_sales`, `catalog_sales` \u2014 TRANSFORMATION: Replace the three separate NOT EXISTS conditions with a single CTE that unions filtered sales data and uses a LEFT JOIN with NULL checks to exclude customers with any sales in these channels.  \n3. **Index-Optimized Customer Address Filter** \u2014 TARGET: `customer_address.ca_state` \u2014 TRANSFORMATION: Ensure `ca_state` is indexed to accelerate the `ca_state in ('IL','TX','ME')` filter, reducing rows joined with `customer`.  \n4. **Precompute Date Dim Values** \u2014 TARGET: `date_dim` in sales subqueries \u2014 TRANSFORMATION: Extract `d_date_sk` values for `d_year = 2002` and `d_moy between 1 and 3` into a CTE to avoid repeated joins with date_dim in each sales subquery.  \n5. **Early Demographics Join** \u2014 TARGET: `customer.c_current_cdemo_sk` \u2014 TRANSFORMATION: Ensure `cd_demo_sk` and `c_current_cdemo_sk` are indexed to accelerate the join between `customer` and `customer_demographics`.",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 79349.137,
+      "optimized_ms": 10989.643,
+      "delta_ms": 68359.494,
+      "improvement_pct": 86.15,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 792463.8,
+      "optimized": 3583535.77,
+      "reduced": false
+    },
+    "integrity": {
+      "hash_match": false
+    },
+    "inference_ms": 154396.6,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 4559.6,
+    "total_inference_ms": 158956.2,
+    "writer_inference_ms": 759561.3,
+    "writer_tokens_in": 16140,
+    "writer_tokens_out": 27724,
+    "writer_calls": 6,
+    "writer_num_ctx": 4096,
+    "writer_num_predict": 12288,
+    "writer_call_log": [
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2136,
+        "eval_count": 1319,
+        "done_reason": "stop",
+        "writer_ms": 36562.1
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2863,
+        "eval_count": 5025,
+        "done_reason": "stop",
+        "writer_ms": 137895.0
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2723,
+        "eval_count": 3052,
+        "done_reason": "stop",
+        "writer_ms": 84269.4
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2791,
+        "eval_count": 12288,
+        "done_reason": "length",
+        "writer_ms": 333042.1
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2730,
+        "eval_count": 2823,
+        "done_reason": "stop",
+        "writer_ms": 78407.0
+      },
+      {
+        "num_ctx": 4096,
+        "num_predict": 12288,
+        "prompt_eval_count": 2897,
+        "eval_count": 3217,
+        "done_reason": "stop",
+        "writer_ms": 89385.7
+      }
+    ],
+    "writer_done_reasons": {
+      "stop": 5,
+      "length": 1
+    }
+  },
+  "errors": [
+    "duplicate_attempt \u2014 identical SQL was already rejected this session"
+  ],
+  "strategy": "1. **Materialize Filtered Sales Data** \u2014 TARGET: `store_sales`, `web_sales`, `catalog_sales` \u2014 TRANSFORMATION: Pre-filter each sales table by `d_year = 2002` and `d_moy between 1 and 3` using a CTE, then join with customer to avoid redundant date_dim joins and reduce row counts early.  \n2. **Combine Anti-Join Logic** \u2014 TARGET: `store_sales`, `web_sales`, `catalog_sales` \u2014 TRANSFORMATION: Replace the three separate NOT EXISTS conditions with a single CTE that unions filtered sales data and uses a LEFT JOIN with NULL checks to exclude customers with any sales in these channels.  \n3. **Index-Optimized Customer Address Filter** \u2014 TARGET: `customer_address.ca_state` \u2014 TRANSFORMATION: Ensure `ca_state` is indexed to accelerate the `ca_state in ('IL','TX','ME')` filter, reducing rows joined with `customer`.  \n4. **Precompute Date Dim Values** \u2014 TARGET: `date_dim` in sales subqueries \u2014 TRANSFORMATION: Extract `d_date_sk` values for `d_year = 2002` and `d_moy between 1 and 3` into a CTE to avoid repeated joins with date_dim in each sales subquery.  \n5. **Early Demographics Join** \u2014 TARGET: `customer.c_current_cdemo_sk` \u2014 TRANSFORMATION: Ensure `cd_demo_sk` and `c_current_cdemo_sk` are indexed to accelerate the join between `customer` and `customer_demographics`.",
+  "writer": "local:qwen3:8b+think",
+  "strategy_attempts": 3,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe strategy asked for pre-filtering sales tables using a CTE with `d_year = 2002` and `d_moy between 1 and 3`, and the rewrite applies this via `date_dim_2002` CTE and filters each sales t"
+  },
+  "raw_sql": "select cd_gender, cd_marital_status, cd_education_status, count(*) cnt1, cd_purchase_estimate, count(*) cnt2, cd_credit_rating, count(*) cnt3 from customer c,customer_address ca,customer_demographics where c.c_current_addr_sk = ca.ca_address_sk and ca_state in ('IL','TX','ME') and cd_demo_sk = c.c_current_cdemo_sk and exists (select * from store_sales,date_dim where c.c_customer_sk = ss_customer_sk and ss_sold_date_sk = d_date_sk and d_year = 2002 and d_moy between 1 and 1+2) and (not exists (select * from web_sales,date_dim where c.c_customer_sk = ws_bill_customer_sk and ws_sold_date_sk = d_date_sk and d_year = 2002 and d_moy between 1 and 1+2) and not exists (select * from catalog_sales,date_dim where c.c_customer_sk = cs_ship_customer_sk and cs_sold_date_sk = d_date_sk and d_year = 2002 and d_moy between 1 and 1+2)) group by cd_gender, cd_marital_status, cd_education_status, cd_purchase_estimate, cd_credit_rating order by cd_gender, cd_marital_status, cd_education_status, cd_purchase_estimate, cd_credit_rating limit 100"
+}

@@ -1,0 +1,91 @@
+{
+  "timestamp": "2026-12-09T12:07:25.078192",
+  "query_hash": "7aed0fb6af9b",
+  "suggestions": [
+    "split an OR predicate into UNION ALL branches",
+    "pre-filter a large table as a CTE before the join",
+    "convert an IN subquery to a semi-join",
+    "use CTE for intermediate results"
+  ],
+  "improvement_pct": 34.84,
+  "model": "qwen-reasoning+think+nohw+noplan+schemalink",
+  "arm": "aided",
+  "outcome": "rewrite_correct",
+  "used_fallback": true,
+  "inference_ms": 178399.9,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "f896fd44fc17",
+  "order_by_class": "lim_ord",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form_corrected:local",
+  "corrector_rescued": true,
+  "optimized_sql": "SELECT tmp1.i_manager_id, tmp1.sum_sales, tmp1.avg_monthly_sales\nFROM (\n    SELECT i_manager_id,\n           SUM(ss_sales_price) AS sum_sales,\n           AVG(SUM(ss_sales_price)) OVER (PARTITION BY i_manager_id) AS avg_monthly_sales\n    FROM (\n        SELECT i_manager_id, i_item_sk\n        FROM item\n        WHERE (i_category IN ('Books','Children','Electronics') AND i_class IN ('personal','portable','reference','self-help') AND i_brand IN ('scholaramalgamalg #14','scholaramalgamalg #7', 'exportiunivamalg #9','scholaramalgamalg #9'))\n        UNION ALL\n        SELECT i_manager_id, i_item_sk\n        FROM item\n        WHERE (i_category IN ('Women','Music','Men') AND i_class IN ('accessories','classical','fragrances','pants') AND i_brand IN ('amalgimporto #1','edu packscholar #1','exportiimporto #1', 'importoamalg #1'))\n    ) filtered_item\n    JOIN store_sales ON filtered_item.i_item_sk = store_sales.ss_item_sk\n    JOIN (\n        SELECT d_date_sk, d_moy\n        FROM date_dim\n        WHERE d_month_seq IN (1222,1222+1,1222+2,1222+3,1222+4,1222+5,1222+6,1222+7,1222+8,1222+9,1222+10,1222+11)\n    ) filtered_date ON store_sales.ss_sold_date_sk = filtered_date.d_date_sk\n    JOIN store ON store_sales.ss_store_sk = store.s_store_sk\n    GROUP BY i_manager_id, filtered_date.d_moy\n) tmp1\nWHERE (ABS(tmp1.sum_sales - tmp1.avg_monthly_sales) / NULLIF(tmp1.avg_monthly_sales, 0)) > 0.1\nORDER BY tmp1.i_manager_id, tmp1.avg_monthly_sales, tmp1.sum_sales\nLIMIT 100",
+  "reached_sql": "SELECT tmp1.i_manager_id, tmp1.sum_sales, tmp1.avg_monthly_sales\nFROM (\n    SELECT i_manager_id,\n           SUM(ss_sales_price) AS sum_sales,\n           AVG(SUM(ss_sales_price)) OVER (PARTITION BY i_manager_id) AS avg_monthly_sales\n    FROM (\n        SELECT i_manager_id, i_item_sk\n        FROM item\n        WHERE (i_category IN ('Books','Children','Electronics') AND i_class IN ('personal','portable','reference','self-help') AND i_brand IN ('scholaramalgamalg #14','scholaramalgamalg #7', 'exportiunivamalg #9','scholaramalgamalg #9'))\n        UNION ALL\n        SELECT i_manager_id, i_item_sk\n        FROM item\n        WHERE (i_category IN ('Women','Music','Men') AND i_class IN ('accessories','classical','fragrances','pants') AND i_brand IN ('amalgimporto #1','edu packscholar #1','exportiimporto #1', 'importoamalg #1'))\n    ) filtered_item\n    JOIN store_sales ON filtered_item.i_item_sk = store_sales.ss_item_sk\n    JOIN (\n        SELECT d_date_sk, d_moy\n        FROM date_dim\n        WHERE d_month_seq IN (1222,1222+1,1222+2,1222+3,1222+4,1222+5,1222+6,1222+7,1222+8,1222+9,1222+10,1222+11)\n    ) filtered_date ON store_sales.ss_sold_date_sk = filtered_date.d_date_sk\n    JOIN store ON store_sales.ss_store_sk = store.s_store_sk\n    GROUP BY i_manager_id, filtered_date.d_moy\n) tmp1\nWHERE (ABS(tmp1.sum_sales - tmp1.avg_monthly_sales) / NULLIF(tmp1.avg_monthly_sales, 0)) > 0.1\nORDER BY tmp1.i_manager_id, tmp1.avg_monthly_sales, tmp1.sum_sales\nLIMIT 100",
+  "reasoning_trace": "<think>\nOkay, let's tackle this query optimization problem. The user has already tried several strategies, and now I need to come up with a different approach. Let me start by understanding the original query and the previous strategies that didn't work.\n\nThe original query is selecting data from multiple tables: item, store_sales, date_dim, and store. It's grouping by i_manager_id and d_moy, calculating sum_sales and avg_monthly_sales using a window function. Then, it filters based on the ratio of sum_sales to avg_monthly_sales being greater than 0.1, orders by i_manager_id, avg_monthly_sales, and sum_sales, and limits to 100 rows.\n\nThe previous strategies included reordering joins, indexing, materializing subqueries, simplifying window functions, etc. Now, I need to think of another technique.\n\nLooking at the query structure, the main cost is likely due to the large joins and the window function. The subquery tmp1 is grouping and calculating averages, which could be expensive. The outer query then applies a filter based on that ratio. \n\nOne thing I notice is that the WHERE clause in the subquery has a complex condition with OR. This might be causing the query to scan a lot of rows because the OR splits the filtering into two separate conditions. Maybe rewriting that condition using UNION ALL could help. By splitting the OR into two separate queries and combining the results, the optimizer might handle each part more efficiently, especially if each part can be filtered earlier.\n\nAnother angle is the use of the window function. The average is calculated per i_manager_id, which is already part of the GROUP BY. Maybe there's a way to precompute the average for each i_manager_id and then join it back to the aggregated data. That way, the division operation is done once per group instead of for each row in the window function.\n\nWait, but the previous strategy already tried simplifying the window function. Maybe another approach is to precompute the sum_sales and avg_monthly_sales in a CTE or subquery, then apply the filter. However, the user mentioned that materializing the subquery didn't help. \n\nAlternatively, considering the LIMIT 100 at the end, perhaps the final sorting and limiting can be pushed down into the subquery. If the subquery can already filter and sort, the outer query's ORDER BY and LIMIT might be redundant. But the user tried limiting early in the subquery, which didn't work.\n\nWait, the original query's outer query has an ORDER BY and LIMIT. Maybe the main cost is in the sorting and limiting after the aggregation. If we can compute the necessary values in a way that allows for early filtering and sorting, that could help. For example, using a CTE to compute the sum and average, then applying the filter and ordering there, which might allow the database to use indexes more effectively.\n\nAnother thought: the date_dim is being filtered with d_month_seq in a range. Since d_month_seq is a sequence, maybe using a range condition instead of IN could be more efficient. But the previous strategy already suggested an index on d_month_seq. \n\nWait, the user's previous strategy 6 was to index d_month_seq. Maybe the problem is that the IN clause with 12 values is causing a full scan. If there's an index on d_month_seq, the query can quickly find those dates. But if the index isn't used, that's a problem. However, the user mentioned that the previous strategy didn't work, so maybe the index isn't being utilized.\n\nAlternatively, the join between store_sales and date_dim on ss_sold_date_sk = d_date_sk. If there's an index on ss_sold_date_sk, that could speed up the join. But the user already suggested indexing those columns.\n\nHmm. Let me think again. The main cost might be the window function. The average is calculated per i_manager_id, but the window function is applied after grouping. Maybe the average can be computed as a subquery, then joined back to the aggregated data. For example, first compute the sum_sales per i_manager_id, then compute the average for each i_manager_id, then join them. That way, the division is done once per group, which might be more efficient than using a window function.\n\nWait, the original query's subquery groups by i_manager_id and d_moy. The window function averages over i_manager_id, which is the same as grouping by i_manager_id. So the avg_monthly_sales is the average of sum_sales for each i_manager_id. But since the grouping is also by d_moy, maybe the window function is redundant. Wait, no. The GROUP BY is on i_manager_id and d_moy, so each group is a combination of manager and month. The window function averages over i_manager_id, which would average across all d_moy for each manager. That might not be what's intended. Wait, the original query's GROUP BY is i_manager_id and d_moy, but the window function is partitioned by i_manager_id. So for each group (manager and month), the average is calculated across all months for that manager. That seems odd. Maybe the intended grouping is just by i_manager_id, and the d_moy is part of the grouping by accident. But the user's query has that structure.\n\nAlternatively, maybe the d_moy is part of the grouping, but the window function is over i_manager_id. That could lead to a lot of groups, increasing the cost. If the grouping can be simplified, that might help. But the user's previous strategy 5 suggested limiting the aggregation scope by pre-filtering d_moy. \n\nAnother angle: the final ORDER BY includes i_manager_id, avg_monthly_sales, sum_sales. If the subquery can compute these values and apply the filter, then the outer query's ORDER BY and LIMIT can be optimized. But the user tried that.\n\nWait, the main issue might be the repeated calculation of the ratio in the WHERE clause. The CASE statement checks if avg_monthly_sales is greater than zero, then computes the ratio. If we can precompute the ratio in the subquery, then the outer query can filter based on that. But the user tried that with the materialize subquery strategy.\n\nAlternatively, maybe the problem is that the subquery is not using indexes effectively. For example, the join between store_sales and date_dim on d_date_sk. If there's an index on d_date_sk in date_dim, that could help. But the user already suggested indexing that.\n\nWait, the original query has a lot of joins. The tables involved are item, store_sales, date_dim, and store. The joins are on ss_item_sk = i_item_sk, ss_sold_date_sk = d_date_sk, and ss_store_sk = s_store_sk. If these joins can be optimized by using indexes on the join columns, that would help. But the user already suggested indexing those columns.\n\nAnother thought: the date_dim is being filtered with d_month_seq in a range. If the d_month_seq is a sequence, maybe using a range condition like d_month_seq BETWEEN 1222 AND 1222+11 would be more efficient than IN. But the user's previous strategy 6 suggested an index on d_month_seq, which would make the IN clause efficient.\n\nWait, maybe the problem is that the subquery is doing a GROUP BY on i_manager_id and d_moy, which could result in a lot of groups. If the d_moy is redundant, maybe removing it from the GROUP BY would reduce the number of groups. But the user's previous strategy 5 suggested pre-filtering d_moy to limit the groups.\n\nAlternatively, the main cost is the window function. The window function is calculating the average of sum_sales for each i_manager_id. If we can compute that average in a subquery and then join it back, that might be more efficient. For example, first compute the sum_sales per i_manager_id, then compute the average for each i_manager_id, then join those two results. That way, the division is done once per group, which might be faster than using a window function.\n\nSo, the optimization strategy could be to split the calculation into two steps: first compute the sum_sales per i_manager_id, then compute the average for each i_manager_id, and then join those results. This would avoid using the window function and potentially allow for more efficient aggregation.\n\nAnother possibility is that the OR condition in the WHERE clause is causing the query to scan a lot of rows. By splitting the OR into two separate queries and combining them with UNION ALL, the optimizer might handle each part more efficiently. For example, the first part filters for the first set of categories and brands, and the second part for the second set. This could allow for better filtering and indexing.\n\nSo, the optimization strategy could involve rewriting the OR condition into two separate queries using UNION ALL, which might allow the database to use indexes more effectively on each part.\n\n</think>\n\n1. **Split OR Condition into UNION ALL** \u2014 TARGET: `item` and `store_sales` join condition \u2014 TRANSFORMATION: Rewrite the complex OR condition in the WHERE clause as two separate queries joined via `UNION ALL`, allowing the optimizer to handle each filter independently and leverage indexes on `i_category`, `i_class`, and `i_brand`.  \n2. **Precompute `d_moy` as Filtered Subquery** \u2014 TARGET: `date_dim` \u2014 TRANSFORMATION: Replace the `d_month_seq IN (...)` condition with a subquery that precomputes `d_moy` values for the specified range, reducing the need for repeated calculations in the `GROUP BY` clause.  \n3. **Reorder Joins to Filter `item` Early** \u2014 TARGET: `item` join with `store_sales` \u2014 TRANSFORMATION: Filter `item` rows using the `i_category`, `i_class`, and `i_brand` conditions first, then join with `store_sales` to reduce the dataset size before joining with `date_dim` and `store`.  \n4. **Index on `i_manager_id` for Aggregation** \u2014 TARGET: `item` \u2014 TRANSFORMATION: Create an index on `i_manager_id` to accelerate the `GROUP BY` operation in the subquery, reducing the cost of aggregating by manager ID.  \n5. **Materialize `sum_sales` and `avg_monthly_sales`** \u2014 TARGET: Subquery in `tmp1` \u2014 TRANSFORMATION: Compute `sum_sales` and `avg_monthly_sales` in a CTE or materialized view to avoid redundant window function calculations in the outer query.",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 4913.172,
+      "optimized_ms": 3201.58,
+      "delta_ms": 1711.592,
+      "improvement_pct": 34.84,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 224083.05,
+      "optimized": 173702.6,
+      "reduced": true
+    },
+    "integrity": {
+      "hash_match": true
+    },
+    "inference_ms": 174560.8,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 0,
+    "labeler_inference_ms": 3839.1,
+    "total_inference_ms": 178399.9,
+    "writer_inference_ms": 349943.6,
+    "writer_tokens_in": 3663,
+    "writer_tokens_out": 8939,
+    "writer_calls": 2,
+    "writer_num_ctx": 16384,
+    "writer_num_predict": 12288,
+    "writer_call_log": [
+      {
+        "num_ctx": 16384,
+        "num_predict": 12288,
+        "prompt_eval_count": 1698,
+        "eval_count": 6508,
+        "done_reason": "stop",
+        "writer_ms": 253538.9
+      },
+      {
+        "num_ctx": 16384,
+        "num_predict": 12288,
+        "prompt_eval_count": 1965,
+        "eval_count": 2431,
+        "done_reason": "stop",
+        "writer_ms": 96404.7
+      }
+    ],
+    "writer_done_reasons": {
+      "stop": 2
+    }
+  },
+  "errors": [],
+  "strategy": "1. **Split OR Condition into UNION ALL** \u2014 TARGET: `item` and `store_sales` join condition \u2014 TRANSFORMATION: Rewrite the complex OR condition in the WHERE clause as two separate queries joined via `UNION ALL`, allowing the optimizer to handle each filter independently and leverage indexes on `i_category`, `i_class`, and `i_brand`.  \n2. **Precompute `d_moy` as Filtered Subquery** \u2014 TARGET: `date_dim` \u2014 TRANSFORMATION: Replace the `d_month_seq IN (...)` condition with a subquery that precomputes `d_moy` values for the specified range, reducing the need for repeated calculations in the `GROUP BY` clause.  \n3. **Reorder Joins to Filter `item` Early** \u2014 TARGET: `item` join with `store_sales` \u2014 TRANSFORMATION: Filter `item` rows using the `i_category`, `i_class`, and `i_brand` conditions first, then join with `store_sales` to reduce the dataset size before joining with `date_dim` and `store`.  \n4. **Index on `i_manager_id` for Aggregation** \u2014 TARGET: `item` \u2014 TRANSFORMATION: Create an index on `i_manager_id` to accelerate the `GROUP BY` operation in the subquery, reducing the cost of aggregating by manager ID.  \n5. **Materialize `sum_sales` and `avg_monthly_sales`** \u2014 TARGET: Subquery in `tmp1` \u2014 TRANSFORMATION: Compute `sum_sales` and `avg_monthly_sales` in a CTE or materialized view to avoid redundant window function calculations in the outer query.",
+  "writer": "local:qwen3:8b+think",
+  "strategy_attempts": 2,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe strategy's main technique was splitting the OR condition into UNION ALL, which the rewrite did by splitting the item filters into two separate queries joined via UNION ALL."
+  },
+  "raw_sql": "select * from (select i_manager_id ,sum(ss_sales_price) sum_sales ,avg(sum(ss_sales_price)) over (partition by i_manager_id) avg_monthly_sales from item ,store_sales ,date_dim ,store where ss_item_sk = i_item_sk and ss_sold_date_sk = d_date_sk and ss_store_sk = s_store_sk and d_month_seq in (1222,1222+1,1222+2,1222+3,1222+4,1222+5,1222+6,1222+7,1222+8,1222+9,1222+10,1222+11) and (( i_category in ('Books','Children','Electronics') and i_class in ('personal','portable','reference','self-help') and i_brand in ('scholaramalgamalg #14','scholaramalgamalg #7', 'exportiunivamalg #9','scholaramalgamalg #9')) or( i_category in ('Women','Music','Men') and i_class in ('accessories','classical','fragrances','pants') and i_brand in ('amalgimporto #1','edu packscholar #1','exportiimporto #1', 'importoamalg #1'))) group by i_manager_id, d_moy) tmp1 where case when avg_monthly_sales > 0 then abs (sum_sales - avg_monthly_sales) / avg_monthly_sales else null end > 0.1 order by i_manager_id ,avg_monthly_sales ,sum_sales limit 100"
+}

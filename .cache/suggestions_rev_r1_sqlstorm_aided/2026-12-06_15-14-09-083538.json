@@ -1,0 +1,67 @@
+{
+  "timestamp": "2026-12-06T15:14:09.083513",
+  "query_hash": "38494378bf5e",
+  "suggestions": [
+    "pre-filter a large table as a CTE before the join",
+    "convert an IN subquery to a semi-join",
+    "split a correlated subquery into a CTE with filtering"
+  ],
+  "improvement_pct": 94.38,
+  "model": "qwen-reasoning+think+nohw+noplan",
+  "arm": "aided",
+  "outcome": "rewrite_correct",
+  "used_fallback": true,
+  "inference_ms": 45800.3,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "acbb8ce0734f",
+  "order_by_class": "nolimit",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form_corrected:cloud",
+  "corrector_rescued": true,
+  "optimized_sql": "WITH FirstAddressPerCity AS (\n    SELECT\n        ca_address_id,\n        ca_city,\n        ca_zip\n    FROM (\n        SELECT DISTINCT ON (ca_city)\n            ca_address_id,\n            ca_city,\n            ca_zip\n        FROM customer_address\n        WHERE ca_city IS NOT NULL\n          AND ca_state = 'CA'\n        ORDER BY ca_city, ca_address_id\n    ) AS first_per_city\n    WHERE ca_zip LIKE '9%'\n),\nAggregatedSales AS (\n    SELECT\n        ws.ws_ship_date_sk,\n        SUM(ws.ws_sales_price) AS total_sales,\n        COUNT(ws.ws_order_number) AS total_orders\n    FROM web_sales ws\n    JOIN date_dim d ON ws.ws_ship_date_sk = d.d_date_sk\n    WHERE d.d_year = 2001\n    GROUP BY ws.ws_ship_date_sk\n),\nCustomerDemographics AS (\n    SELECT\n        cd_gender,\n        cd_marital_status,\n        AVG(cd_purchase_estimate) AS avg_purchase_estimate\n    FROM customer_demographics\n    WHERE cd_gender = 'F'\n    GROUP BY cd_gender, cd_marital_status\n)\nSELECT\n    ra.ca_address_id,\n    ra.ca_city,\n    ra.ca_zip,\n    asales.total_sales,\n    asales.total_orders,\n    cdemo.avg_purchase_estimate\nFROM FirstAddressPerCity ra\nJOIN AggregatedSales asales ON asales.ws_ship_date_sk IS NOT NULL\nJOIN CustomerDemographics cdemo ON cdemo.cd_gender = 'F'\nORDER BY asales.total_sales DESC, ra.ca_city",
+  "reached_sql": "WITH FirstAddressPerCity AS (\n    SELECT\n        ca_address_id,\n        ca_city,\n        ca_zip\n    FROM (\n        SELECT DISTINCT ON (ca_city)\n            ca_address_id,\n            ca_city,\n            ca_zip\n        FROM customer_address\n        WHERE ca_city IS NOT NULL\n          AND ca_state = 'CA'\n        ORDER BY ca_city, ca_address_id\n    ) AS first_per_city\n    WHERE ca_zip LIKE '9%'\n),\nAggregatedSales AS (\n    SELECT\n        ws.ws_ship_date_sk,\n        SUM(ws.ws_sales_price) AS total_sales,\n        COUNT(ws.ws_order_number) AS total_orders\n    FROM web_sales ws\n    JOIN date_dim d ON ws.ws_ship_date_sk = d.d_date_sk\n    WHERE d.d_year = 2001\n    GROUP BY ws.ws_ship_date_sk\n),\nCustomerDemographics AS (\n    SELECT\n        cd_gender,\n        cd_marital_status,\n        AVG(cd_purchase_estimate) AS avg_purchase_estimate\n    FROM customer_demographics\n    WHERE cd_gender = 'F'\n    GROUP BY cd_gender, cd_marital_status\n)\nSELECT\n    ra.ca_address_id,\n    ra.ca_city,\n    ra.ca_zip,\n    asales.total_sales,\n    asales.total_orders,\n    cdemo.avg_purchase_estimate\nFROM FirstAddressPerCity ra\nJOIN AggregatedSales asales ON asales.ws_ship_date_sk IS NOT NULL\nJOIN CustomerDemographics cdemo ON cdemo.cd_gender = 'F'\nORDER BY asales.total_sales DESC, ra.ca_city",
+  "reasoning_trace": "<think>\nOkay, let's tackle this query optimization. First, I need to understand the original query and identify potential bottlenecks. The query has three CTEs: RankedAddresses, AggregatedSales, and CustomerDemographics. Then it joins them with some conditions.\n\nStarting with the RankedAddresses CTE. It's using a ROW_NUMBER() partitioned by ca_city and ordered by ca_address_id. The WHERE clause filters for ca_state = 'CA' and ca_city is not null. The main issue here might be the use of ROW_NUMBER() which could be expensive if there are many cities. Also, the join condition later uses address_rank = 1, which might not be the most efficient way to get the first address in each city.\n\nNext, the AggregatedSales CTE. It's grouping by ws_ship_date_sk and summing sales. The WHERE clause uses a subquery that selects d_date_sk from date_dim where d_year = 2001. Subqueries in the IN clause can be slow, especially if the date_dim table is large. Maybe replacing that with a JOIN would be better, as joins are often more efficient than subqueries in such cases.\n\nThen the CustomerDemographics CTE. It's grouping by gender and marital status, then filtering for cd_gender = 'F'. Since it's a simple filter, maybe this isn't the main issue, but the grouping could be optimized if there's an index on cd_gender.\n\nLooking at the final SELECT, it's joining RankedAddresses with AggregatedSales on address_rank = 1. The address_rank is a row number, so joining on that might not be the most efficient. Maybe instead of using ROW_NUMBER(), we could use a subquery that selects the first ca_address_id per city, which might be more efficient. Also, the WHERE clause on ra.ca_zip LIKE '9%' could be a filter that's applied after the join, but if we can push that down earlier, it might reduce the data processed.\n\nAnother thing to consider is the join between AggregatedSales and RankedAddresses. The AggregatedSales is grouped by ws_ship_date_sk, but the join condition is on address_rank = 1. If the AggregatedSales doesn't have a direct link to the address, this join might be causing a lot of rows to be processed. Maybe there's a way to restructure the query to avoid this join if possible.\n\nAlso, the subquery in the AggregatedSales WHERE clause could be replaced with a JOIN to date_dim. That might reduce the overhead of the subquery, especially if date_dim is large. Using a JOIN could allow the optimizer to use indexes more effectively.\n\nFor the CustomerDemographics CTE, since it's filtering for 'F', maybe pre-filtering that data before grouping could help. But since it's a small subset, maybe it's not a big issue.\n\nAnother point is the use of LIKE '9%' on ca_zip. If there's an index on ca_zip, this could be efficient. But if not, it might be a full table scan. However, since the query is already filtering on ca_state = 'CA', maybe the index on ca_state and ca_zip could help.\n\nPutting this all together, the main optimization opportunities seem to be:\n\n1. Replacing the subquery in AggregatedSales with a JOIN to date_dim to improve performance.\n2. Optimizing the RankedAddresses CTE to avoid using ROW_NUMBER() and instead use a subquery that selects the first address per city, which might be more efficient.\n3. Ensuring that the joins are done on indexed columns to reduce the number of rows processed.\n4. Possibly reordering the joins to apply filters earlier, reducing the data size before joins.\n\nSo, the structured list would focus on these points, targeting the specific subqueries and joins that are likely causing the most cost.\n\n</think>\n\n1. **Subquery Optimization** \u2014 TARGET: `AggregatedSales` CTE's `ws_ship_date_sk IN (SELECT d_date_sk FROM date_dim WHERE d_year = 2001)` \u2014 TRANSFORMATION: Replace subquery with a JOIN to `date_dim` using `date_dim.d_year = 2001` to leverage index scans and avoid repeated subquery evaluation.  \n2. **Join Condition Simplification** \u2014 TARGET: `RankedAddresses JOIN AggregatedSales ON ra.address_rank = 1` \u2014 TRANSFORMATION: Replace `address_rank = 1` with a subquery that directly selects the first `ca_address_id` per `ca_city` using `ROW_NUMBER()` or `DISTINCT ON` to avoid row number partitioning overhead.  \n3. **Filter Pushdown** \u2014 TARGET: `ra.ca_zip LIKE '9%'` \u2014 TRANSFORMATION: Apply this filter earlier in the `RankedAddresses` CTE to reduce the dataset before joining with `AggregatedSales`, minimizing rows processed in subsequent joins.  \n4. **Index Utilization** \u2014 TARGET: `customer_address.ca_zip` \u2014 TRANSFORMATION: Ensure an index on `(ca_state, ca_zip)` to accelerate the `ca_state = 'CA'` and `ca_zip LIKE '9%'` filter in `RankedAddresses`.  \n5. **Redundant Join Elimination** \u2014 TARGET: `CustomerDemographics` CTE join with `cdemo.cd_gender = 'F'` \u2014 TRANSFORMATION: Pre-filter `customer_demographics` in the CTE to only include `cd_gender = 'F'` to reduce grouping rows and avoid filtering after aggregation.",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 35763.731,
+      "optimized_ms": 2010.953,
+      "delta_ms": 33752.778,
+      "improvement_pct": 94.38,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 497967.85,
+      "optimized": 499705.2,
+      "reduced": false
+    },
+    "integrity": {
+      "hash_match": true
+    },
+    "inference_ms": 40495.6,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 0,
+    "labeler_inference_ms": 5304.7,
+    "total_inference_ms": 45800.3,
+    "writer_inference_ms": 45437.7,
+    "writer_tokens_in": 1029,
+    "writer_tokens_out": 9830,
+    "writer_calls": 1
+  },
+  "errors": [],
+  "strategy": "1. **Subquery Optimization** \u2014 TARGET: `AggregatedSales` CTE's `ws_ship_date_sk IN (SELECT d_date_sk FROM date_dim WHERE d_year = 2001)` \u2014 TRANSFORMATION: Replace subquery with a JOIN to `date_dim` using `date_dim.d_year = 2001` to leverage index scans and avoid repeated subquery evaluation.  \n2. **Join Condition Simplification** \u2014 TARGET: `RankedAddresses JOIN AggregatedSales ON ra.address_rank = 1` \u2014 TRANSFORMATION: Replace `address_rank = 1` with a subquery that directly selects the first `ca_address_id` per `ca_city` using `ROW_NUMBER()` or `DISTINCT ON` to avoid row number partitioning overhead.  \n3. **Filter Pushdown** \u2014 TARGET: `ra.ca_zip LIKE '9%'` \u2014 TRANSFORMATION: Apply this filter earlier in the `RankedAddresses` CTE to reduce the dataset before joining with `AggregatedSales`, minimizing rows processed in subsequent joins.  \n4. **Index Utilization** \u2014 TARGET: `customer_address.ca_zip` \u2014 TRANSFORMATION: Ensure an index on `(ca_state, ca_zip)` to accelerate the `ca_state = 'CA'` and `ca_zip LIKE '9%'` filter in `RankedAddresses`.  \n5. **Redundant Join Elimination** \u2014 TARGET: `CustomerDemographics` CTE join with `cdemo.cd_gender = 'F'` \u2014 TRANSFORMATION: Pre-filter `customer_demographics` in the CTE to only include `cd_gender = 'F'` to reduce grouping rows and avoid filtering after aggregation.",
+  "writer": "cloud:deepseek-v4-flash",
+  "strategy_attempts": 1,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe strategy's main technique was to replace `IN (subquery)` with a JOIN, and the rewrite does this by joining `web_sales` with `date_dim` using `d.d_year = 2001`. The other optimizations ("
+  },
+  "raw_sql": "WITH RankedAddresses AS (\n    SELECT \n        ca_address_id,\n        ca_city,\n        ca_state,\n        ca_zip,\n        ROW_NUMBER() OVER (PARTITION BY ca_city ORDER BY ca_address_id) AS address_rank\n    FROM \n        customer_address\n    WHERE \n        ca_city IS NOT NULL \n        AND ca_state = 'CA'\n),\nAggregatedSales AS (\n    SELECT \n        ws_ship_date_sk,\n        SUM(ws_sales_price) AS total_sales,\n        COUNT(ws_order_number) AS total_orders\n    FROM \n        web_sales\n    WHERE \n        ws_ship_date_sk IN (SELECT d_date_sk FROM date_dim WHERE d_year = 2001)\n    GROUP BY \n        ws_ship_date_sk\n),\nCustomerDemographics AS (\n    SELECT \n        cd_gender,\n        cd_marital_status,\n        AVG(cd_purchase_estimate) AS avg_purchase_estimate\n    FROM \n        customer_demographics\n    GROUP BY \n        cd_gender, cd_marital_status\n)\nSELECT \n    ra.ca_address_id,\n    ra.ca_city,\n    ra.ca_zip,\n    asales.total_sales,\n    asales.total_orders,\n    cdemo.avg_purchase_estimate\nFROM \n    RankedAddresses ra\nJOIN \n    AggregatedSales asales ON ra.address_rank = 1\nJOIN \n    CustomerDemographics cdemo ON cdemo.cd_gender = 'F'\nWHERE \n    ra.ca_zip LIKE '9%'  \nORDER BY \n    asales.total_sales DESC, ra.ca_city"
+}

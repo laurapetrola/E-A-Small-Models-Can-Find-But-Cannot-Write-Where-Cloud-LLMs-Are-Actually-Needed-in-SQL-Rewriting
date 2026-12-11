@@ -239,8 +239,32 @@ class MySQLBackend(SQLBackend):
         except Exception:
             return {}
 
-    def sample_hash(self, query: str, timeout_s: int | None = None, uri: str | None = None) -> tuple[str | None, str | None]:
+    def sample_hash(self, query: str, timeout_s: int | None = None, uri: str | None = None,
+                    full_result_check: bool | None = None) -> tuple[str | None, str | None]:
+        """Digest do gate S=1 — mesmo contrato do PostgreSQL (ver lá).
+
+        ⛔⛔ NÃO usar `GROUP_CONCAT` para o digest completo no servidor: ele trunca SILENCIOSAMENTE
+           em `group_concat_max_len` (default 1024 bytes) — exatamente o defeito que o modo
+           completo existe para excluir. ⇒ Aqui o digest é feito no CLIENTE, em streaming
+           (`SSCursor` via `stream_results`), sobre as linhas já ordenadas pelo servidor.
+        """
+        from src.pipeline.verification import full_multiset_digest, full_result_check_enabled
+        if full_result_check is None:
+            full_result_check = full_result_check_enabled()
         stripped = query.strip().rstrip(";").strip()
+        if full_result_check:
+            try:
+                engine = get_engine(uri)
+                with engine.connect() as conn:
+                    budget = timeout_s or int(os.getenv("SAMPLE_HASH_TIMEOUT_S", "120"))
+                    conn.execute(text(f"SET SESSION MAX_EXECUTION_TIME = {budget * 1000}"))
+                    result = conn.execution_options(stream_results=True, max_row_buffer=5000) \
+                                 .execute(text(self._ordered_sample_sql(conn, stripped, None)))
+                    digest, _n = full_multiset_digest(result)
+                    return digest, None
+            except Exception as e:
+                return None, str(e)
+        # ── prefix_100: o gate da v1, INALTERADO ─────────────────────────────────────────────
         # Wrap as a derived table and re-sample deterministically. A subquery may itself
         # contain WITH / ORDER BY / LIMIT (valid in MySQL 8), so this handles CTE and
         # window-function queries too — avoids the fragile regex that truncated an ORDER BY

@@ -1,0 +1,81 @@
+{
+  "timestamp": "2026-12-05T08:45:40.841033",
+  "query_hash": "0ce6157463a0",
+  "suggestions": [
+    "materialize CTEs",
+    "split full outer join into union all of left joins",
+    "reorder CTEs and query structure",
+    "materialize intermediate result sets",
+    "split full outer join into union all for missing sides",
+    "use coalesce instead of case for null handling",
+    "materialize intermediate results",
+    "use union to collect keys",
+    "reorder joins to reduce intermediate rows",
+    "replace full outer join with left joins and union",
+    "pre-filter a large table as a CTE before the join",
+    "split an OR predicate into UNION ALL branches",
+    "use temporary tables for intermediate results",
+    "split full outer join into union all for better join handling"
+  ],
+  "improvement_pct": -18.38,
+  "model": "qwen-reasoning+think+nohw+noplan",
+  "arm": "aided",
+  "outcome": "no_gain",
+  "used_fallback": true,
+  "inference_ms": 5915.4,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "09857fdbb134",
+  "order_by_class": "lim_ord",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form",
+  "corrector_rescued": false,
+  "optimized_sql": null,
+  "reached_sql": "WITH web_v1 AS MATERIALIZED (SELECT ws_item_sk AS item_sk, d.d_date AS d_date, SUM(SUM(ws_sales_price)) OVER (PARTITION BY ws_item_sk ORDER BY d.d_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cume_sales FROM web_sales JOIN (SELECT d_date_sk, d_date FROM date_dim WHERE d_month_seq BETWEEN 1212 AND 1212 + 11) AS d ON ws_sold_date_sk = d.d_date_sk WHERE NOT ws_item_sk IS NULL GROUP BY ws_item_sk, d.d_date), store_v1 AS MATERIALIZED (SELECT ss_item_sk AS item_sk, d.d_date AS d_date, SUM(SUM(ss_sales_price)) OVER (PARTITION BY ss_item_sk ORDER BY d.d_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cume_sales FROM store_sales JOIN (SELECT d_date_sk, d_date FROM date_dim WHERE d_month_seq BETWEEN 1212 AND 1212 + 11) AS d ON ss_sold_date_sk = d.d_date_sk WHERE NOT ss_item_sk IS NULL GROUP BY ss_item_sk, d.d_date), joined AS (SELECT COALESCE(w.item_sk, s.item_sk) AS item_sk, COALESCE(w.d_date, s.d_date) AS d_date, w.cume_sales AS web_sales, s.cume_sales AS store_sales FROM web_v1 AS w LEFT JOIN store_v1 AS s ON w.item_sk = s.item_sk AND w.d_date = s.d_date UNION ALL SELECT COALESCE(w.item_sk, s.item_sk) AS item_sk, COALESCE(w.d_date, s.d_date) AS d_date, w.cume_sales AS web_sales, s.cume_sales AS store_sales FROM store_v1 AS s LEFT JOIN web_v1 AS w ON s.item_sk = w.item_sk AND s.d_date = w.d_date WHERE w.item_sk IS NULL), cumulative AS (SELECT item_sk, d_date, web_sales, store_sales, MAX(web_sales) OVER (PARTITION BY item_sk ORDER BY d_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS web_cumulative, MAX(store_sales) OVER (PARTITION BY item_sk ORDER BY d_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS store_cumulative FROM joined), limited AS (SELECT item_sk, d_date, web_sales, store_sales, web_cumulative, store_cumulative FROM cumulative WHERE web_cumulative > store_cumulative ORDER BY item_sk, d_date LIMIT 100) SELECT item_sk, d_date, web_sales, store_sales, web_cumulative, store_cumulative FROM limited ORDER BY item_sk, d_date LIMIT 100",
+  "reasoning_trace": "[fixed strategy \u2014 FIND bypassed (uninformed-writer control, R2-D3)]",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 15396.396,
+      "optimized_ms": 18226.346,
+      "delta_ms": -2829.95,
+      "improvement_pct": -18.38,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 1925223.9,
+      "optimized": 2093858.23,
+      "reduced": false
+    },
+    "integrity": {
+      "hash_match": true
+    },
+    "inference_ms": 158.3,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 5757.1,
+    "total_inference_ms": 5915.4,
+    "writer_inference_ms": 369268.4,
+    "writer_tokens_in": 12594,
+    "writer_tokens_out": 80656,
+    "writer_calls": 6
+  },
+  "errors": [
+    "Significant cost increase: original=1925223.90 \u2192 optimized=2093858.23 (+8.8%)",
+    "Execution time regression: 15396.396ms \u2192 18226.346ms"
+  ],
+  "strategy": "1. **Avoid Full Outer Join with COALESCE** \u2014 TARGET: `web_v1 full outer join store_v1` \u2014 TRANSFORMATION: Replace with two separate `LEFT JOIN` operations on `web_v1` and `store_v1`, then use `COALESCE` in the final `SELECT` to handle missing values, reducing the overhead of full outer joins.  \n2. **Precompute Date Filters in CTEs** \u2014 TARGET: `date_dim` join in `web_v1` and `store_v1` \u2014 TRANSFORMATION: Filter `date_dim` to the `d_month_seq` range within each CTE, reducing the number of rows joined with `web_sales`/`store_sales` and avoiding redundant filtering.  \n3. **Materialize CTEs with Aggregated Data** \u2014 TARGET: `web_v1` and `store_v1` \u2014 TRANSFORMATION: Use `CREATE TEMP TABLE` to materialize the CTEs with precomputed `cume_sales` and filtered `d_date`, avoiding repeated aggregation and join operations in the final query.  \n4. **Index on d_date_sk for Date Filtering** \u2014 TARGET: `date_dim.d_date_sk` \u2014 TRANSFORMATION: Add an index on `d_date_sk` to accelerate the join with `web_sales`/`store_sales` and the `d_month_seq` filter.  \n5. **Early Limiting of Final Result** \u2014 TARGET: Final `SELECT` with `LIMIT 100` \u2014 TRANSFORMATION: Apply the `LIMIT` earlier in the query flow (e.g., after the cumulative sums are computed) to reduce the number of rows processed in the final join and sorting.",
+  "writer": "cloud:deepseek-v4-flash",
+  "strategy_attempts": 3,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe rewrite applies the strategy's main technique of materializing CTEs with aggregated data (using `MATERIALIZED`), and also implements precomputed date filters in CTEs (filtering `date_di"
+  },
+  "raw_sql": "WITH web_v1 as ( select ws_item_sk item_sk, d_date, sum(sum(ws_sales_price)) over (partition by ws_item_sk order by d_date rows between unbounded preceding and current row) cume_sales from web_sales ,date_dim where ws_sold_date_sk=d_date_sk and d_month_seq between 1212 and 1212+11 and ws_item_sk is not NULL group by ws_item_sk, d_date), store_v1 as ( select ss_item_sk item_sk, d_date, sum(sum(ss_sales_price)) over (partition by ss_item_sk order by d_date rows between unbounded preceding and current row) cume_sales from store_sales ,date_dim where ss_sold_date_sk=d_date_sk and d_month_seq between 1212 and 1212+11 and ss_item_sk is not NULL group by ss_item_sk, d_date) select * from (select item_sk ,d_date ,web_sales ,store_sales ,max(web_sales) over (partition by item_sk order by d_date rows between unbounded preceding and current row) web_cumulative ,max(store_sales) over (partition by item_sk order by d_date rows between unbounded preceding and current row) store_cumulative from (select case when web.item_sk is not null then web.item_sk else store.item_sk end item_sk ,case when web.d_date is not null then web.d_date else store.d_date end d_date ,web.cume_sales web_sales ,store.cume_sales store_sales from web_v1 web full outer join store_v1 store on (web.item_sk = store.item_sk and web.d_date = store.d_date) )x )y where web_cumulative > store_cumulative order by item_sk ,d_date limit 100"
+}

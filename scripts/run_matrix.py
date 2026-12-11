@@ -134,6 +134,32 @@ def _done_counts(model, apply_mode_now):
     return counts, baseline_timeouts
 
 
+def _wait_server_idle(max_wait_s: int = 4 * 3600, poll_s: int = 15) -> None:
+    """Wait until the server has NO request in flight (GET /pipeline/inflight).
+    After a client timeout the server keeps running the abandoned request and saves it; launching the next
+    run in that window makes two pipelines compete for GPU and database, contaminating latencies.
+    An older server without the endpoint: warn and continue (previous behaviour)."""
+    url = URL.rsplit("/", 1)[0] + "/inflight"
+    t0, avisou = time.monotonic(), False
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=10) as r:
+                n = json.loads(r.read()).get("inflight", 0)
+        except Exception as e:
+            print(f"  /pipeline/inflight unavailable ({str(e)[:60]}) - not waiting for idle")
+            return
+        if n == 0:
+            if avisou:
+                print(f"  server idle after waiting {time.monotonic() - t0:.0f}s - continuing")
+            return
+        if not avisou:
+            print(f"  server has {n} request(s) in flight (abandoned run?) - waiting before launching")
+            avisou = True
+        if time.monotonic() - t0 > max_wait_s:
+            sys.exit(f"server busy for more than {max_wait_s}s - aborting instead of measuring concurrently")
+        time.sleep(poll_s)
+
+
 def matrix(files, runs, timeout, resume=False, stream=False):
     from src.routers.input_router import _model_label
     model = _model_label() or os.getenv("MODEL_FAMILY", "?")
@@ -177,7 +203,8 @@ def matrix(files, runs, timeout, resume=False, stream=False):
             print(f"  {stem}: {already}/{runs} done — running +{todo}")
         for k in range(todo):
             i = already + k + 1
-            t0 = time.time()
+            _wait_server_idle()      # never launch while an (abandoned) pipeline is still running
+            t0 = time.monotonic()    # time.time() jumps under WSL (2400 s timeouts showed as ~2182 s)
             try:
                 if stream:
                     print(f"  {stem} run{i}: …")
@@ -193,13 +220,13 @@ def matrix(files, runs, timeout, resume=False, stream=False):
                 gain = em.get("improvement_pct") if em.get("improvement_pct") is not None else em.get("improvement_lower_bound_pct")
                 it = (res.get("metrics") or {}).get("reflection_iterations")
                 techs = res.get("discovered_techniques") or []
-                print(f"  {stem} run{i}: approved={appr} path={pp} gain={gain} iter={it} ({time.time()-t0:.0f}s)")
+                print(f"  {stem} run{i}: approved={appr} path={pp} gain={gain} iter={it} ({time.monotonic()-t0:.0f}s)")
                 if techs:
                     print(f"      rule(s): {techs}")
                 ok += 1
             except Exception as e:
                 msg = str(e)[:200]
-                elapsed = time.time() - t0
+                elapsed = time.monotonic() - t0
                 print(f"  {stem} run{i}: FAILED → {msg} ({elapsed:.0f}s)")
                 if "timed out" in msg.lower() or "timeout" in msg.lower():
                     try:

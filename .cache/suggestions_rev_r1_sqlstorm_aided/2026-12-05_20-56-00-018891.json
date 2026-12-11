@@ -1,0 +1,80 @@
+{
+  "timestamp": "2026-12-05T20:56:00.018856",
+  "query_hash": "ad378498fe94",
+  "suggestions": [
+    "add LIMIT clause to intermediate CTEs",
+    "reorder joins to reduce intermediate rows",
+    "restructure CASE expression into COALESCE/NULLIF",
+    "materialize CTE to avoid recomputation",
+    "inline sales_status calculation into CTE",
+    "move filter condition into JOIN predicate",
+    "remove redundant NULL check in CASE expression",
+    "extract sort columns into separate columns for ordering",
+    "move filter conditions into HAVING clause",
+    "inline CASE expression from subquery into main query",
+    "replace FULL OUTER JOIN with LEFT JOIN and handle NULLs in join condition",
+    "pre-filter a large table as a CTE before the join",
+    "use HAVING clause to filter aggregated results",
+    "split a complex condition into multiple CTEs"
+  ],
+  "improvement_pct": -1.94,
+  "model": "qwen-reasoning+think+nohw+noplan",
+  "arm": "aided",
+  "outcome": "no_gain",
+  "used_fallback": true,
+  "inference_ms": 192461.7,
+  "rules_in_prompt": [],
+  "apply_mode": false,
+  "db_type": "postgres",
+  "scale_divergence": false,
+  "verification_mode": "full_multiset",
+  "scale_factor": "SF20",
+  "paired_strategy_id": "352766a36385",
+  "order_by_class": "nolimit",
+  "nondeterministic_own_limit": false,
+  "float_sensitive_sf1_only": false,
+  "production_path": "free_form",
+  "corrector_rescued": false,
+  "optimized_sql": null,
+  "reached_sql": "WITH sales_summary AS (\n    SELECT \n        COALESCE(sm.sm_type, 'Unknown') AS shipping_type,\n        SUM(ws.ws_quantity) AS total_quantity,\n        SUM(ws.ws_ext_sales_price) AS total_sales,\n        ROUND(AVG(ws.ws_net_paid), 2) AS average_net_paid,\n        DENSE_RANK() OVER (ORDER BY SUM(ws.ws_ext_sales_price) DESC) AS sales_rank\n    FROM web_sales ws\n    LEFT JOIN ship_mode sm ON ws.ws_ship_mode_sk = sm.sm_ship_mode_sk\n    GROUP BY sm.sm_type\n    ORDER BY total_sales DESC NULLS LAST\n    FETCH FIRST 1000 ROWS ONLY\n),\ncustomer_analysis AS (\n    SELECT \n        cd.cd_gender,\n        COUNT(DISTINCT c.c_customer_sk) AS customer_count,\n        SUM(cd.cd_purchase_estimate) AS total_estimated_purchase,\n        MAX(cd.cd_dep_count) AS max_dependents,\n        MIN(cd.cd_dep_employed_count) AS min_employed_dependents\n    FROM customer c \n    JOIN customer_demographics cd ON c.c_current_cdemo_sk = cd.cd_demo_sk\n    GROUP BY cd.cd_gender\n),\npromotional_performance AS (\n    SELECT \n        p.p_promo_name,\n        SUM(ws.ws_quantity) AS total_sold,\n        SUM(ws.ws_ext_sales_price) AS total_revenue,\n        COUNT(DISTINCT ws.ws_order_number) AS order_count\n    FROM web_sales ws\n    JOIN promotion p ON ws.ws_promo_sk = p.p_promo_sk\n    WHERE p.p_discount_active = 'Y'\n    GROUP BY p.p_promo_name\n    ORDER BY total_revenue DESC\n    FETCH FIRST 1000 ROWS ONLY\n)\nSELECT \n    cs.shipping_type,\n    ca.cd_gender,\n    ca.customer_count,\n    ca.total_estimated_purchase,\n    pp.p_promo_name,\n    pp.total_sold,\n    pp.total_revenue,\n    pp.order_count,\n    COALESCE(NULLIF('Sales Exists', CASE WHEN cs.total_sales IS NULL THEN 'Sales Exists' END), 'No Sales') AS sales_status\nFROM sales_summary cs\nLEFT JOIN promotional_performance pp ON pp.total_revenue > 10000\nLEFT JOIN customer_analysis ca ON cs.total_quantity > 1000\nWHERE (ca.cd_gender IS NOT NULL OR pp.p_promo_name IS NOT NULL)\nAND (cs.shipping_type IS NOT NULL OR cs.total_quantity < 500)\nORDER BY cs.total_sales DESC NULLS LAST, ca.customer_count DESC NULLS FIRST\nFETCH FIRST 100 ROWS ONLY",
+  "reasoning_trace": "<think>\nOkay, let's take a look at the original query and the previous strategies that didn't work. The user wants a different optimization strategy. \n\nFirst, the main query is joining three CTEs: sales_summary, customer_analysis, and promotional_performance. The final SELECT has a complex WHERE clause with OR conditions and a FETCH FIRST 100 ROWS ONLY. \n\nLooking at the previous attempts, they tried filtering early in CTEs, reordering joins, indexing, etc. Now, I need to think of another approach. \n\nOne thing I notice is that the final ORDER BY clause is using cs.total_sales DESC NULLS LAST and ca.customer_count DESC NULLS FIRST. Since the query is fetching only the top 100 rows, maybe we can optimize the sorting by limiting the data processed before sorting. \n\nThe previous strategy 10 suggested wrapping the main query in a subquery with LIMIT 100, but maybe that's not enough. What if we apply the ORDER BY and LIMIT earlier in the data flow? For example, if we can pre-sort the sales_summary and promotional_performance CTEs based on the columns used in the ORDER BY, that could reduce the number of rows that need to be joined and sorted in the final step. \n\nSo, the idea is to add ORDER BY and LIMIT clauses within the CTEs that are relevant to the final sorting. For instance, in sales_summary, since the final ORDER BY uses total_sales, we could order sales_summary by total_sales DESC and limit it to, say, 1000 rows. Similarly, for promotional_performance, order by total_revenue DESC and limit. Then, when joining these pre-sorted and limited results, the final join and sort would be on a smaller dataset. \n\nThis approach would reduce the number of rows processed in the joins and the final sort, which could significantly improve performance. Also, since the final result is only the top 100 rows, limiting the CTEs to a larger but manageable number (like 1000) would still capture the necessary data for the final LIMIT 100. \n\nAnother point is that the WHERE clause has conditions that might be better handled by filtering in the CTEs. For example, the condition cs.total_quantity > 1000 in the FULL OUTER JOIN could be moved to a HAVING clause in the sales_summary CTE, but that was already tried in strategy 1. However, maybe combining that with ordering and limiting could have a compounded effect. \n\nSo, the key optimization here is to pre-sort and limit the CTEs that are involved in the final ORDER BY, thereby reducing the dataset size before the final joins and sorts. This would make the final ORDER BY and LIMIT more efficient.\n\n</think>\n\n1. **Pre-Sort and Limit CTEs for Final ORDER BY** \u2014 TARGET: `sales_summary` and `promotional_performance` CTEs \u2014 TRANSFORMATION: Add `ORDER BY total_sales DESC NULLS LAST` to `sales_summary` and `ORDER BY total_revenue DESC` to `promotional_performance`, then apply `FETCH FIRST 1000 ROWS ONLY` to each to reduce join dataset size before final sorting  \n2. **Materialize Filtered CTEs** \u2014 TARGET: `sales_summary` and `promotional_performance` \u2014 TRANSFORMATION: Replace `FULL OUTER JOIN` with `INNER JOIN` on pre-filtered CTEs (e.g., `sales_summary WHERE total_quantity > 1000`) to eliminate NULL-heavy rows early  \n3. **Index Join Projections** \u2014 TARGET: `sales_summary.total_sales`, `promotional_performance.total_revenue` \u2014 TRANSFORMATION: Create partial indexes on these columns with `NULL` values excluded to accelerate sorting and filtering in the final `ORDER BY`  \n4. **Reorder Final JOINs for Early Filtering** \u2014 TARGET: `customer_analysis` and `promotional_performance` join \u2014 TRANSFORMATION: Reorder the join sequence to apply `pp.total_revenue > 10000` filter first, reducing the number of rows to join with `customer_analysis`  \n5. **De-normalize NULL Handling** \u2014 TARGET: Final `CASE` expression \u2014 TRANSFORMATION: Replace `CASE` with `COALESCE` and `NULLIF` in the main query to avoid repeated NULL checks during joins and sorting",
+  "metrics": {
+    "execution_time": {
+      "original_ms": 2476.05,
+      "optimized_ms": 2524.108,
+      "delta_ms": -48.058,
+      "improvement_pct": -1.94,
+      "original_floor_ms": null,
+      "improvement_lower_bound_pct": null,
+      "perf_scale": null
+    },
+    "planner_cost": {
+      "original": 1048189.21,
+      "optimized": 1048189.52,
+      "reduced": false
+    },
+    "integrity": {
+      "hash_match": true
+    },
+    "inference_ms": 186322.1,
+    "index_advisor_inference_ms": null,
+    "reflection_iterations": 2,
+    "labeler_inference_ms": 6139.6,
+    "total_inference_ms": 192461.7,
+    "writer_inference_ms": 488954.3,
+    "writer_tokens_in": 13805,
+    "writer_tokens_out": 110581,
+    "writer_calls": 6
+  },
+  "errors": [
+    "Execution time regression: 2476.05ms \u2192 2524.108ms"
+  ],
+  "strategy": "1. **Pre-Sort and Limit CTEs for Final ORDER BY** \u2014 TARGET: `sales_summary` and `promotional_performance` CTEs \u2014 TRANSFORMATION: Add `ORDER BY total_sales DESC NULLS LAST` to `sales_summary` and `ORDER BY total_revenue DESC` to `promotional_performance`, then apply `FETCH FIRST 1000 ROWS ONLY` to each to reduce join dataset size before final sorting  \n2. **Materialize Filtered CTEs** \u2014 TARGET: `sales_summary` and `promotional_performance` \u2014 TRANSFORMATION: Replace `FULL OUTER JOIN` with `INNER JOIN` on pre-filtered CTEs (e.g., `sales_summary WHERE total_quantity > 1000`) to eliminate NULL-heavy rows early  \n3. **Index Join Projections** \u2014 TARGET: `sales_summary.total_sales`, `promotional_performance.total_revenue` \u2014 TRANSFORMATION: Create partial indexes on these columns with `NULL` values excluded to accelerate sorting and filtering in the final `ORDER BY`  \n4. **Reorder Final JOINs for Early Filtering** \u2014 TARGET: `customer_analysis` and `promotional_performance` join \u2014 TRANSFORMATION: Reorder the join sequence to apply `pp.total_revenue > 10000` filter first, reducing the number of rows to join with `customer_analysis`  \n5. **De-normalize NULL Handling** \u2014 TARGET: Final `CASE` expression \u2014 TRANSFORMATION: Replace `CASE` with `COALESCE` and `NULLIF` in the main query to avoid repeated NULL checks during joins and sorting",
+  "writer": "cloud:deepseek-v4-flash",
+  "strategy_attempts": 3,
+  "adherence": {
+    "verdict": "adherent",
+    "judge_note": "ADHERENT  \nThe rewrite applies the strategy's main technique of \"Pre-Sort and Limit CTEs for Final ORDER BY\" by adding `ORDER BY` and `FETCH FIRST 1000 ROWS ONLY` to both `sales_summary` and `promotio"
+  },
+  "raw_sql": "WITH sales_summary AS (\n    SELECT \n        COALESCE(sm.sm_type, 'Unknown') AS shipping_type,\n        SUM(ws.ws_quantity) AS total_quantity,\n        SUM(ws.ws_ext_sales_price) AS total_sales,\n        ROUND(AVG(ws.ws_net_paid), 2) AS average_net_paid,\n        DENSE_RANK() OVER (ORDER BY SUM(ws.ws_ext_sales_price) DESC) AS sales_rank\n    FROM web_sales ws\n    LEFT JOIN ship_mode sm ON ws.ws_ship_mode_sk = sm.sm_ship_mode_sk\n    GROUP BY sm.sm_type\n),\ncustomer_analysis AS (\n    SELECT \n        cd.cd_gender,\n        COUNT(DISTINCT c.c_customer_sk) AS customer_count,\n        SUM(cd.cd_purchase_estimate) AS total_estimated_purchase,\n        MAX(cd.cd_dep_count) AS max_dependents,\n        MIN(cd.cd_dep_employed_count) AS min_employed_dependents\n    FROM customer c \n    JOIN customer_demographics cd ON c.c_current_cdemo_sk = cd.cd_demo_sk\n    GROUP BY cd.cd_gender\n),\npromotional_performance AS (\n    SELECT \n        p.p_promo_name,\n        SUM(ws.ws_quantity) AS total_sold,\n        SUM(ws.ws_ext_sales_price) AS total_revenue,\n        COUNT(DISTINCT ws.ws_order_number) AS order_count\n    FROM web_sales ws\n    JOIN promotion p ON ws.ws_promo_sk = p.p_promo_sk\n    WHERE p.p_discount_active = 'Y'\n    GROUP BY p.p_promo_name\n)\nSELECT \n    cs.shipping_type,\n    ca.cd_gender,\n    ca.customer_count,\n    ca.total_estimated_purchase,\n    pp.p_promo_name,\n    pp.total_sold,\n    pp.total_revenue,\n    pp.order_count,\n    CASE \n        WHEN cs.total_sales IS NULL THEN 'No Sales'\n        ELSE 'Sales Exists'\n    END AS sales_status\nFROM sales_summary cs\nFULL OUTER JOIN customer_analysis ca ON cs.total_quantity > 1000\nFULL OUTER JOIN promotional_performance pp ON pp.total_revenue > 10000\nWHERE (ca.cd_gender IS NOT NULL OR pp.p_promo_name IS NOT NULL)\nAND (cs.shipping_type IS NOT NULL OR cs.total_quantity < 500)\nORDER BY cs.total_sales DESC NULLS LAST, ca.customer_count DESC NULLS FIRST\nFETCH FIRST 100 ROWS ONLY"
+}
