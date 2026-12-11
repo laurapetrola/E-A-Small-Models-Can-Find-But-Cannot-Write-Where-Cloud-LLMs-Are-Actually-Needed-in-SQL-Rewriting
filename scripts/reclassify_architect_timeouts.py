@@ -49,9 +49,9 @@ def main() -> None:
         if _is_architect_timeout(d):
             hits.append((f, d))
 
-    print(f"{'APLICANDO' if apply else 'DRY-RUN (use --apply p/ escrever)'} | limiar={int(THRESHOLD_MS/1000)}s\n")
+    print(f"{'APPLYING' if apply else 'DRY-RUN (use --apply to write)'} | threshold={int(THRESHOLD_MS/1000)}s\n")
     if not hits:
-        print("Nenhum registro mechanics_failed com assinatura de timeout do architect. Nada a fazer.")
+        print("No mechanics_failed record with an architect-timeout signature. Nothing to do.")
         return
 
     per_model: dict[str, int] = {}
@@ -65,9 +65,9 @@ def main() -> None:
             d["reclassified_reason"] = "architect_timeout_recovered (bug#10: architect_timed_out flag was dropped)"
             json.dump(d, open(f, "w"), ensure_ascii=False, indent=2)
 
-    print(f"\n{'RE-ROTULADOS' if apply else 'A re-rotular'}: {len(hits)} registros — por modelo: {per_model}")
+    print(f"\n{'RELABELED' if apply else 'To relabel'}: {len(hits)} records — per model: {per_model}")
     if not apply:
-        print("\n(nada foi escrito — rode com --apply para confirmar)")
+        print("\n(nothing was written — run with --apply to confirm)")
 
 
 if __name__ == "__main__":

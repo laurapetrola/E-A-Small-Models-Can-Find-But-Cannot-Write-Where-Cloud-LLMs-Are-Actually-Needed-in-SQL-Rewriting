@@ -66,23 +66,23 @@ def get_engine(uri: str | None = None) -> Engine:
     uri = uri or os.getenv("DB_URI")
     if not uri:
         raise ValueError("DB_URI is required")
-    # ⛔⛔ POOL COM RECICLAGEM (04/09) — sem isto, uma conexão OCIOSA segura metadata lock PARA SEMPRE.
+    # POOL WITH RECYCLING (04/09) — without this, an IDLE connection holds a metadata lock FOREVER.
     #
-    #   O SINTOMA, que apareceu TRÊS vezes em 04/09 (2× no tpcds-mysql, 1× no imdb-mysql): um
-    #   `DROP INDEX _athena_sim_...` fica em "Waiting for table metadata lock" por HORAS, e tudo atrás
-    #   dele — ANALYZE, EXPLAIN, os SELECT de baseline — entra na fila. A célula não trava com erro:
-    #   ela vai acumulando **timeout de baseline**, que não conta como run. No IMDb/MySQL isso custou
-    #   2h15 sem um único run novo, com 4 timeouts que PARECEM limite do modelo e são um lock.
+    #   THE SYMPTOM, which showed up THREE times on 04/09 (2× on tpcds-mysql, 1× on imdb-mysql): a
+    #   `DROP INDEX _athena_sim_...` sits in "Waiting for table metadata lock" for HOURS, and everything behind
+    #   it — ANALYZE, EXPLAIN, the baseline SELECTs — queues up. The cell does not stall with an error:
+    #   it keeps piling up **baseline timeouts**, which do not count as runs. On IMDb/MySQL this cost
+    #   2h15 without a single new run, with 4 timeouts that LOOK like a model limit and are a lock.
     #
-    #   A CAUSA: `create_engine(uri)` sem argumentos usa o QueuePool com `pool_recycle=-1` — conexão
-    #   devolvida ao pool vive indefinidamente. Se ela voltou com uma transação de leitura aberta
-    #   (InnoDB em REPEATABLE READ abre transação no primeiro SELECT), o metadata lock fica retido
-    #   enquanto ela dorme no pool. `Sleep` de 6.804 s segurando `movie_info` foi o caso medido.
+    #   THE CAUSE: `create_engine(uri)` with no arguments uses QueuePool with `pool_recycle=-1` — a connection
+    #   returned to the pool lives indefinitely. If it came back with an open read transaction
+    #   (InnoDB under REPEATABLE READ opens a transaction on the first SELECT), the metadata lock is held
+    #   while it sleeps in the pool. A 6,804 s `Sleep` holding `movie_info` was the measured case.
     #
-    #   ⚠️ `pool_recycle` é TETO, não espera: conexão saudável e em uso não é afetada. O que ele faz é
-    #      garantir que nenhuma conexão ociosa sobreviva mais que o teto — o lock cai junto com ela.
-    #   ⚠️ `pool_pre_ping` cobre o outro lado: depois de um reboot de contêiner, conexões mortas no
-    #      pool eram entregues e falhavam na primeira query.
+    #   `pool_recycle` is a CEILING, not a wait: a healthy connection in use is not affected. What it does is
+    #      guarantee that no idle connection outlives the ceiling — the lock goes away with it.
+    #   `pool_pre_ping` covers the other side: after a container reboot, dead connections in the
+    #      pool were handed out and failed on the first query.
     return create_engine(
         uri,
         pool_recycle=int(os.getenv("DB_POOL_RECYCLE_S", "600")),

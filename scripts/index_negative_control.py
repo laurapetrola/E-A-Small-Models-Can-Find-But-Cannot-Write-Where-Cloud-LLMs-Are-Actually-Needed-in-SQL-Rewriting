@@ -40,7 +40,7 @@ def main():
     alongside whether it is estimated or measured (INDEX_VALIDATION=executed)."""
     if len(sys.argv) < 2:
         sys.exit("usage: python scripts/index_negative_control.py <cell>\n"
-                 "     ⛔ this script does NOT aggregate cells — mixing engines/writers/eras produces\n"
+                 "     this script does NOT aggregate cells — mixing engines/writers/eras produces\n"
                  "        numbers that mean nothing (see main()'s docstring).\n"
                  "     e.g.: python scripts/index_negative_control.py final_workload_pro")
     only = sys.argv[1]
@@ -88,10 +88,10 @@ def main():
         if nf:
             print(f"\n  Of the {nf} queries where the REWRITE failed in this cell, the model proposed")
             print(f"  an index in {npr} and the benefit exceeded 1% in {nh}.")
-        print("\n  ⚠️ The index axis is an ESCALATION path — it only fires when the rewrite does not")
+        print("\n  The index axis is an ESCALATION path — it only fires when the rewrite does not")
         print("     resolve the issue. 'proposed an index in almost all' is largely DESIGN construction;")
         print("     the number that carries information is how many have a REAL benefit.")
-        print("  ⚠️ Check whether the benefit is MEASURED (INDEX_VALIDATION=executed) or ESTIMATED. Today")
+        print("  Check whether the benefit is MEASURED (INDEX_VALIDATION=executed) or ESTIMATED. Today")
         print("     almost everything in the corpus is estimated, and the planner overestimates.")
 
 

@@ -55,7 +55,7 @@ def main():
             except Exception as e:
                 warm_ok = False
                 warm_dt = time.monotonic() - t0
-                print(f"  {name}: ❌ not even the WARM-UP completed in {warm_dt:.0f}s ({str(e)[:50]})")
+                print(f"  {name}: not even the WARM-UP completed in {warm_dt:.0f}s ({str(e)[:50]})")
             if not warm_ok:
                 print(f"  {name}: -> full-scale verification is IMPOSSIBLE even with warm-up; "
                       f"the provisional mark is correct")
@@ -64,12 +64,12 @@ def main():
             try:
                 rows = conn.execute(text(sql)).fetchall()
                 dt = time.monotonic() - t0
-                print(f"  {name}: ✅ WARM completed in {dt:.1f}s · {len(rows)} rows "
+                print(f"  {name}: WARM completed in {dt:.1f}s · {len(rows)} rows "
                       f"(cold {warm_dt:.1f}s → warm {dt:.1f}s = {warm_dt/max(dt,0.001):.0f}× faster) "
                       f"-> the land CAN become DEFINITIVE")
             except Exception as e:
                 dt = time.monotonic() - t0
-                print(f"  {name}: ❌ WARM did not complete in {dt:.0f}s ({str(e)[:50]}) "
+                print(f"  {name}: WARM did not complete in {dt:.0f}s ({str(e)[:50]}) "
                       f"-> the provisional mark is correct")
 
 

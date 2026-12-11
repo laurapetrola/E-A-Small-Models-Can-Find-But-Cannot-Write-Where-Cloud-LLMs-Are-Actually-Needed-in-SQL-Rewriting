@@ -129,7 +129,7 @@ def _write_md(path: str, rows: list[dict], order: list[str]):
             lines.append(f"| {r['i']} | {r['q']} | — | — | FAIL | — | — | — | — |")
         else:
             lines.append(
-                f"| {r['i']} | {r['q']} | {'✅' if r['hit'] else '·'} | {'✅' if r['land'] else '·'} | "
+                f"| {r['i']} | {r['q']} | {'yes' if r['hit'] else '·'} | {'yes' if r['land'] else '·'} | "
                 f"{r['infer_ms']} | {r['gain']} | {r['cum_hit_rate']:.0%} | {r['cum_lands']} | {r['cum_avg_infer_ms']:.0f} |"
             )
     lines += [
@@ -138,7 +138,7 @@ def _write_md(path: str, rows: list[dict], order: list[str]):
         "- **cum. hit-rate ↑** = the cache is learning (shapes already seen skip reasoning).",
         "- **cum. avg inference ↓** = the efficiency gained (the bypass is reasoning-zero).",
         "- **cum. lands** should keep rising (land-rate does NOT drop — S=1 validation still gates every hit).",
-        "- ⚠️ held-out: run with `STRATEGY_CACHE_PERSIST=off` on a set B after populating set A → measures transfer to NEW queries.",
+        "- held-out: run with `STRATEGY_CACHE_PERSIST=off` on a set B after populating set A → measures transfer to NEW queries.",
     ]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:

@@ -52,14 +52,14 @@ def main():
     for r in report:
         st = r.get("status")
         if st in ("injected", "would_inject"):
-            print(f"  ✅ {st} [{r.get('tier')}] name={r.get('name')} students={r.get('students')}")
+            print(f"  {st} [{r.get('tier')}] name={r.get('name')} students={r.get('students')}")
             print(f"      rule: {r.get('hint')}")
         elif st == "skipped_duplicate":
             print(f"  ⏭  semantic duplicate (not injected): {(r.get('hint') or '')[:90]}")
         elif st in ("rejected_criteria", "not_teachable", "no_hint"):
             print(f"  ·  {st}: {r.get('representative')}")
         elif st == "disabled":
-            print("  ⚠️  AUTO_FEED off and no --force → nothing ran (use --dry-run or --force).")
+            print("  AUTO_FEED off and no --force → nothing ran (use --dry-run or --force).")
 
     if not args.dry_run and args.force is False and counts.get("disabled"):
         return

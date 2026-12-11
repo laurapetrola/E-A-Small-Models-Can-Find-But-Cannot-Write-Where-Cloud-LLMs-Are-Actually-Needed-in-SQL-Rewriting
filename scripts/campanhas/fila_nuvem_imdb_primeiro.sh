@@ -16,7 +16,7 @@ _saldo(){
 _check_saldo(){
   local s; s=$(_saldo); log "   balance: US\$ ${s:-?}"
   if [ -n "${s:-}" ] && [ "$(echo "$s < 1.00" | bc -l 2>/dev/null)" = "1" ]; then
-    log "⛔ BALANCE BELOW US\$ 1.00 — stopping BEFORE spending. Top up and relaunch."; exit 9
+    log "BALANCE BELOW US\$ 1.00 — stopping BEFORE spending. Top up and relaunch."; exit 9
   fi
 }
 _ocupada(){
@@ -30,13 +30,13 @@ log "###### CLOUD QUEUE — I-MY FIRST ######"
 while _ocupada; do log "waiting for the machine"; sleep 300; done
 
 _check_saldo
-log "1/4 ⭐ I-MY · IMDb · MySQL — 13 queries x3 · ANSWERS: can MySQL measure an index by execution?"
+log "1/4 I-MY · IMDb · MySQL — 13 queries x3 · ANSWERS: can MySQL measure an index by execution?"
 BENCH=imdb bash "$O" bash "$P" qwen deepseek-v4-flash 3 mysql
 log "   I-MY exit=$?  · balance: US\$ $(_saldo)"
 log "   👉 check now: .cache/index_p1cloud_qwen_flash_imdb_mysql  — any validation=executed?"
 
 _check_saldo
-log "2/4 ⭐ C4 · TPC-DS · MySQL — 16 queries x3 (HEADLINE · MySQL ladder)"
+log "2/4 C4 · TPC-DS · MySQL — 16 queries x3 (HEADLINE · MySQL ladder)"
 ONLY="q1 q3 q5 q7 q9 q11 q18 q25 q27 q30 q38 q63 q67 q69 q85 q96" \
   bash "$O" bash "$P" qwen deepseek-v4-flash 3 mysql
 log "   C4 exit=$?  · balance: US\$ $(_saldo)"

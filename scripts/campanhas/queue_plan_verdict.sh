@@ -34,23 +34,23 @@ PY
 set -- $MF
 log "  leg ON: ${3:-0} mechanical failures in ${2:-0} runs (${1:-0}%) · pro/MySQL reference = 11%"
 if [ "${1:-0}" -gt 25 ]; then
-  log "  ⛔ STOPPING: mechanical failure ${1}% far above the reference (11%). flash does not write MySQL"
+  log "  STOPPING: mechanical failure ${1}% far above the reference (11%). flash does not write MySQL"
   log "     well enough for this measurement — the pair would measure the WRITER, not the PLAN."
   log "     DECISION NEEDED: redo the ON leg with v4-pro (US\$14.20 per pair) or abandon the axis."
   exit 2
 fi
-log "  ✅ within the reference — proceeding to the OFF leg"
+log "  within the reference — proceeding to the OFF leg"
 
 log "leg 2/2: IMDb MySQL, plan OFF"
 bash "$O" bash "$I" deepseek-v4-flash mysql off 5
 log "  exit=$?"
 log "###### PAIR COMPLETE — compare REACH and CONSISTENCY ######"
 
-log "⭐ C1 — qwen 8B local FINDS · flash WRITES (2 agents, n=5)"
+log "C1 — qwen 8B local FINDS · flash WRITES (2 agents, n=5)"
 bash "$O" bash scripts/campanhas/p1_cloud.sh qwen deepseek-v4-flash 5
 log "  C1 exit=$?"
 
-log "⭐⭐ C2 — CEILING: flash FINDS and flash WRITES (2 agents, n=5)"
+log "C2 — CEILING: flash FINDS and flash WRITES (2 agents, n=5)"
 bash "$O" bash scripts/campanhas/p1_cloud.sh cloud deepseek-v4-flash 5
 log "  C2 exit=$?"
 

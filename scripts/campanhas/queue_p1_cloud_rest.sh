@@ -18,15 +18,15 @@ log "###### P1 CLOUD — the rest (waiting for C1/C2 to finish) ######"
 while [ ! -f .cache/.queue_c1c2.DONE ]; do sleep 300; done
 log "the verdict queue is DONE (marker present) — taking over"
 
-log "⭐ C4 — qwen FIND + flash in MySQL, n=3 · redoes the MySQL aided-cloud column"
+log "C4 — qwen FIND + flash in MySQL, n=3 · redoes the MySQL aided-cloud column"
 ONLY="q1 q3 q5 q7 q9 q11 q18 q25 q27 q30 q38 q63 q67 q69 q85 q96" bash "$O" bash "$P" qwen deepseek-v4-flash 3 mysql
 log "  C4 exit=$?"
 
 while ps -eo stat,args --no-headers | grep "[r]un_matrix.py" | grep -qv "^T"; do sleep 120; done
 
-log "⭐ C3 — monolithic (1 agent) under the P1 REGIME, n=5 · closes the triple with C1 and C2"
+log "C3 — monolithic (1 agent) under the P1 REGIME, n=5 · closes the triple with C1 and C2"
 
-log "⭐ CP1 — chat×flash probe: 5 IMDb/PG queries, writer is the ONLY thing that changes"
+log "CP1 — chat×flash probe: 5 IMDb/PG queries, writer is the ONLY thing that changes"
 BENCH=imdb ONLY="32a 7b 10a 1a 17f" bash "$O" bash "$P" qwen deepseek-v4-flash 3
 log "  CP1 exit=$?"
 

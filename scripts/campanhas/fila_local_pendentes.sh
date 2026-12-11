@@ -25,18 +25,18 @@ perna(){
   while [ "$try" -le 3 ]; do
     while _ocupada; do sleep 300; done
     log "$nome (attempt $try/3)"
-    "$@" && { log "   ✅ $nome ok"; return 0; }
+    "$@" && { log "   $nome ok"; return 0; }
     rc=$?
     if [ "$rc" -eq 4 ] || [ "$rc" -eq 143 ]; then
       pausas=$((pausas+1))
-      [ "$pausas" -gt 20 ] && { log "   ⛔ $nome interrupted 20x — giving up"; return 1; }
+      [ "$pausas" -gt 20 ] && { log "   $nome interrupted 20x — giving up"; return 1; }
       log "   ⏸️ $nome INTERRUPTED (rc=$rc) — window switch; attempt not consumed ($pausas/20)"
       sleep 60; continue
     fi
-    log "   ⚠️ $nome failed (rc=$rc) — attempt $try consumed"
+    log "   $nome failed (rc=$rc) — attempt $try consumed"
     try=$((try+1)); sleep 300
   done
-  log "   ⛔ $nome giving up after 3 real failures"
+  log "   $nome giving up after 3 real failures"
   return 1
 }
 

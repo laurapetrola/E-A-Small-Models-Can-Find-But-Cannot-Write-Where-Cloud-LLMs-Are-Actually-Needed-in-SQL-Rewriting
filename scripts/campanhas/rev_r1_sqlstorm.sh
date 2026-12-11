@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# Passo 3B da revisão EDBT 2027 (#266) — R1-R1/W2/D2: generalização com SQLStorm v1.0.
-# 40 queries × n=3 × 2 braços = 240 runs (decisão da usuária, 04/12: n=3 mantém a regra do projeto e
-# permite reportar COBERTURA por query, comparável à do P1).
+# Step 3B of the EDBT 2027 revision (#266) — R1-R1/W2/D2: generalization with SQLStorm v1.0.
+# 40 queries × n=3 × 2 arms = 240 runs (the user's decision, 04/12: n=3 keeps the project rule and
+# allows reporting COVERAGE per query, comparable to P1's).
 #
-#   Braço Aided-Cloud : FIND qwen3:8b +think (local) → WRITE deepseek-v4-flash, T=0   (= célula C1)
-#   Braço Raw         : qwen3:8b +think, um agente só (acha E escreve)                (= célula raw do qwen)
+#   Aided-Cloud arm : FIND qwen3:8b +think (local) → WRITE deepseek-v4-flash, T=0   (= cell C1)
+#   Raw arm         : qwen3:8b +think, a single agent (finds AND writes)           (= qwen raw cell)
 #
-# ⛔ PRÉ-REQUISITOS (a cadeia recusa sem eles):
-#   1. o Passo 2 fechou ("opção (b) — FIM" no log dele) e nenhuma outra cadeia corre;
-#   2. `sqlstorm_prepare.py --db-filter` e `--emit` já correram ⇒ 40 ficheiros em queries/sqlstorm/TPCDS/
-#      que batem, um a um, com a `selecao` do manifesto.
+# PREREQUISITES (the chain refuses without them):
+#   1. Step 2 has closed ("opção (b) — FIM" in its log) and no other chain is running;
+#   2. `sqlstorm_prepare.py --db-filter` and `--emit` have already run ⇒ 40 files in queries/sqlstorm/TPCDS/
+#      that match, one by one, the manifest's `selecao`.
 #
-# ⭐ ORDEM DOS BRAÇOS: Aided primeiro. É o único que gasta API; um problema de saldo/chave/endpoint
-#    aparece nas primeiras horas, não depois de ~20 h de Raw.
+# ARM ORDER: Aided first. It is the only one that spends API money; a balance/key/endpoint problem
+#    shows up in the first hours, not after ~20 h of Raw.
 #
-# ⛔ A guarda de matriz corre ANTES DE CADA BRAÇO, lendo o .env que o servidor vai ler (lição de 04/09:
-#    uma cadeia órfã reescreveu o .env e a célula mediu-se sob a matriz errada).
-# ⛔ DISCOVERY_MODE=off desde o início (eixo de índice desligado — correction.md §20, item 6).
-# ⛔ FIXED_STRATEGY tem de estar VAZIO: o Passo 2 usou-o; se ficasse, o Aided mediria o σ genérico.
+# The matrix guard runs BEFORE EACH ARM, reading the .env that the server will read (lesson of 04/09:
+#    an orphan chain rewrote the .env and the cell was measured under the wrong matrix).
+# DISCOVERY_MODE=off from the start (index axis off — correction.md §20, item 6).
+# FIXED_STRATEGY must be EMPTY: Step 2 used it; if it stayed, Aided would measure the generic σ.
 set -u
-# ⛔ 05/12 ~18:30: timeout do cliente 2400 → 3600 s e espera de ociosidade do servidor no run_matrix
-#    (pedido abandonado continuava a correr em paralelo). Ver step3 §5, emenda de 05/12.
+# 05/12 ~18:30: client timeout 2400 → 3600 s and server idleness wait in run_matrix
+#    (an abandoned request kept running in parallel). See step3 §5, amendment of 05/12.
 cd "$(dirname "$0")/../.."
 PY=".venv/bin/python -u"
 SE="$PY scripts/campanhas/setenv.py"
@@ -33,11 +33,11 @@ RUNS=3
 MANIFEST=documentation/experiments/revision_edbt27/sqlstorm_tpcds_candidates.json
 STORE_AIDED=.cache/suggestions_rev_r1_sqlstorm_aided
 STORE_RAW=.cache/suggestions_rev_r1_sqlstorm_raw
-SALDO_MIN=3      # US$ — abaixo disto o Aided nem começa (a T6 deu 0,03–0,13/run ⇒ 120 runs ≤ ~US$ 8 no pior caso)
+SALDO_MIN=3      # US$ — below this Aided does not even start (T6 gave 0.03–0.13/run ⇒ 120 runs ≤ ~US$ 8 in the worst case)
 
 saldo(){ $PY - <<'EOF'
 from dotenv import dotenv_values; import httpx
-k=(dotenv_values('.env').get('KEY_DEEPSEEK') or '').strip()      # ⛔ só esta chave, só para a DeepSeek
+k=(dotenv_values('.env').get('KEY_DEEPSEEK') or '').strip()      # only this key, only for DeepSeek
 d=httpx.get('https://api.deepseek.com/user/balance',headers={'Authorization':'Bearer '+k},timeout=20).json()
 print([b['total_balance'] for b in d['balance_infos'] if b['currency']=='USD'][0])
 EOF
@@ -48,12 +48,12 @@ restart_server(){
   sleep 3
   nohup $PY -m uvicorn src.main:app --port 8000 >>"$LOG.server" 2>&1 &
   for i in $(seq 1 60); do ss -ltn 2>/dev/null | grep -q ':8000' && { log "  server UP"; sleep 2; return 0; }; sleep 1; done
-  log "  ⛔ server não subiu"; return 1
+  log "  server did not come up"; return 1
 }
 
-# ⛔ queries órfãs no PG competem por CPU e destroem a medição (23/08: 38 runs perdidas). O
-#    kill_orphans.sh antigo só olha :5435/:5436/:5437 com a senha do container — não cobre o :5438.
-#    Aqui NÃO se mata nada: aborta-se e a decisão fica com a usuária.
+# orphan queries in PG compete for CPU and destroy the measurement (23/08: 38 runs lost). The
+#    old kill_orphans.sh only looks at :5435/:5436/:5437 with the container password — it does not cover :5438.
+#    Nothing is killed here: it aborts and the decision is left to the user.
 orfas(){ $PY - <<'EOF'
 import sys
 from dotenv import dotenv_values
@@ -64,12 +64,12 @@ for k in ("DB_URI","VERIFY_DB_URI"):
         rows=c.execute(text("select pid, now()-query_start, left(query,80) from pg_stat_activity "
                             "where state<>'idle' and pid<>pg_backend_pid() and backend_type='client backend' "
                             "and now()-query_start > interval '60 seconds'")).fetchall()
-        bad += [f"{k}: pid {r[0]} há {r[1]} — {r[2]!r}" for r in rows]
-print("✅ sem órfãs" if not bad else "⛔ ÓRFÃS:\n  "+"\n  ".join(bad)); sys.exit(1 if bad else 0)
+        bad += [f"{k}: pid {r[0]} for {r[1]} — {r[2]!r}" for r in rows]
+print("no orphans" if not bad else "ORPHANS:\n  "+"\n  ".join(bad)); sys.exit(1 if bad else 0)
 EOF
 }
 
-guarda(){   # $1 = store esperado · $2 = aided | raw
+guarda(){   # $1 = expected store · $2 = aided | raw
   $PY - "$1" "$2" <<'EOF'
 import sys
 from dotenv import dotenv_values
@@ -86,13 +86,13 @@ if braco=="aided":
 else:
     comum.update({"TWO_AGENT_MODE":"off","RUN_ARM":"raw","WRITER_BACKEND":"local"})
 err=[f"{k}={(e.get(k) or '')!r}≠{v!r}" for k,v in comum.items() if (e.get(k) or "").strip()!=v]
-if not (e.get("DB_URI") or "").endswith(":5438/tpcds"): err.append("DB_URI não é o SF20 :5438/tpcds")
-if not (e.get("VERIFY_DB_URI") or "").endswith(":5437/tpcds_sf1"): err.append("VERIFY_DB_URI não é :5437/tpcds_sf1")
-print("✅ MATRIZ OK" if not err else "⛔ MATRIZ DIVERGE: "+"; ".join(err)); sys.exit(1 if err else 0)
+if not (e.get("DB_URI") or "").endswith(":5438/tpcds"): err.append("DB_URI is not SF20 :5438/tpcds")
+if not (e.get("VERIFY_DB_URI") or "").endswith(":5437/tpcds_sf1"): err.append("VERIFY_DB_URI is not :5437/tpcds_sf1")
+print("MATRIX OK" if not err else "MATRIX DIVERGES: "+"; ".join(err)); sys.exit(1 if err else 0)
 EOF
 }
 
-conferir_queries(){   # as 40 da pasta = as 40 da `selecao`, com o MESMO SQL
+conferir_queries(){   # the 40 in the folder = the 40 in `selecao`, with the SAME SQL
   $PY - "$MANIFEST" "$QDIR" "$NQ" <<'EOF'
 import json, glob, os, sys
 man, qdir, nq = json.load(open(sys.argv[1])), sys.argv[2], int(sys.argv[3])
@@ -100,29 +100,29 @@ sel=(man.get("selecao") or {}).get("queries") or []
 esperadas={f"ss_{q['query'].removesuffix('.sql')}" for q in sel}
 na_pasta={os.path.basename(f)[:-5] for f in glob.glob(f"queries/{qdir}/TPCDS/*.json")}
 err=[]
-if len(sel)!=nq: err.append(f"selecao tem {len(sel)} ≠ {nq}")
-if esperadas!=na_pasta: err.append(f"pasta ≠ selecao (só na pasta: {sorted(na_pasta-esperadas)[:3]}, só na selecao: {sorted(esperadas-na_pasta)[:3]})")
+if len(sel)!=nq: err.append(f"selecao has {len(sel)} ≠ {nq}")
+if esperadas!=na_pasta: err.append(f"folder ≠ selecao (only in folder: {sorted(na_pasta-esperadas)[:3]}, only in selecao: {sorted(esperadas-na_pasta)[:3]})")
 for q in sel:
     f=f"queries/{qdir}/TPCDS/ss_{q['query'].removesuffix('.sql')}.json"
     src=open(f"external/sqlstorm/v1.0/tpcds/queries/{q['query']}").read().strip().rstrip(";").strip()
-    if os.path.exists(f) and json.load(open(f))["sql"]!=src: err.append(f"{f}: SQL difere do upstream")
-print(f"✅ {len(na_pasta)} queries conferem com o manifesto" if not err else "⛔ QUERIES: "+"; ".join(err))
+    if os.path.exists(f) and json.load(open(f))["sql"]!=src: err.append(f"{f}: SQL differs from upstream")
+print(f"{len(na_pasta)} queries match the manifest" if not err else "QUERIES: "+"; ".join(err))
 sys.exit(1 if err else 0)
 EOF
 }
 
-# ── pré-requisitos ──────────────────────────────────────────────────────────────────────────
+# ── prerequisites ───────────────────────────────────────────────────────────────────────────
 if ps -eo args --no-headers | grep -E "[r]un_matrix[.]py|[r]un_fixed_strategy_arm[.]py|[r]ev_r2_d3[.]sh|[f]ila_|[q]ueue_|[p]1_cloud|[p]1_local" >/dev/null; then
-  log "⛔ há outra cadeia a correr — abortando ANTES de gastar"; exit 3
+  log "another chain is running — aborting BEFORE spending"; exit 3
 fi
-grep -q "opção (b) — FIM" logs/campanhas/rev_r2_d3.log 2>/dev/null || { log "⛔ o Passo 2 não fechou — abortando"; exit 3; }
-conferir_queries | tee -a "$LOG"; [ "${PIPESTATUS[0]}" -eq 0 ] || { log "⛔ ABORTANDO: queries"; exit 4; }
+grep -q "opção (b) — FIM" logs/campanhas/rev_r2_d3.log 2>/dev/null || { log "Step 2 has not closed — aborting"; exit 3; }
+conferir_queries | tee -a "$LOG"; [ "${PIPESTATUS[0]}" -eq 0 ] || { log "ABORTING: queries"; exit 4; }
 
 B0=$(saldo); T0=$(date +%s)
-log "###### R1 SQLStorm (3B) — início · ${NQ} queries × n=${RUNS} × 2 braços · saldo US\$ $B0 ######"
-awk -v b="$B0" -v m="$SALDO_MIN" 'BEGIN{exit !(b+0 >= m+0)}' || { log "⛔ saldo US\$ $B0 < US\$ $SALDO_MIN — abortando"; exit 4; }
+log "###### R1 SQLStorm (3B) — start · ${NQ} queries × n=${RUNS} × 2 arms · balance US\$ $B0 ######"
+awk -v b="$B0" -v m="$SALDO_MIN" 'BEGIN{exit !(b+0 >= m+0)}' || { log "balance US\$ $B0 < US\$ $SALDO_MIN — aborting"; exit 4; }
 
-# ── BRAÇO AIDED-CLOUD ───────────────────────────────────────────────────────────────────────
+# ── AIDED-CLOUD ARM ───────────────────────────────────────────────────────────────────────
 $SE MODEL_FAMILY=qwen-reasoning REASONING=on FIND_BACKEND=local TWO_AGENT_MODE=on RUN_ARM=aided \
     WRITER_BACKEND=cloud CLOUD_CODER_MODEL=deepseek-v4-flash CLOUD_CODER_API_BASE=https://api.deepseek.com \
     CLOUD_CODER_API_KEY_VAR=KEY_DEEPSEEK CLOUD_CODER_TEMPERATURE=0 WRITER_REASONING=on CLOUD_CODER_REASONING_EFFORT= \
@@ -130,26 +130,26 @@ $SE MODEL_FAMILY=qwen-reasoning REASONING=on FIND_BACKEND=local TWO_AGENT_MODE=o
     DISABLE_SEMANTIC_CACHE=on STRATEGY_CACHE=off ADHERENCE_GATE=off LEARNED_RULES_FILE= \
     FULL_RESULT_CHECK=on DISCOVERY_MODE=off FIXED_STRATEGY= FIXED_STRATEGY_ID= \
     "SUGGESTION_STORE_DIR=$STORE_AIDED" INDEX_SUGGESTION_STORE_DIR=.cache/index_rev_r1_sqlstorm_aided >>"$LOG"
-guarda "$STORE_AIDED" aided | tee -a "$LOG"; [ "${PIPESTATUS[0]}" -eq 0 ] || { log "⛔ ABORTANDO ANTES DE GASTAR (Aided)"; exit 5; }
-orfas | tee -a "$LOG"; [ "${PIPESTATUS[0]}" -eq 0 ] || { log "⛔ ABORTANDO: órfãs no PG (Aided)"; exit 5; }
+guarda "$STORE_AIDED" aided | tee -a "$LOG"; [ "${PIPESTATUS[0]}" -eq 0 ] || { log "ABORTING BEFORE SPENDING (Aided)"; exit 5; }
+orfas | tee -a "$LOG"; [ "${PIPESTATUS[0]}" -eq 0 ] || { log "ABORTING: orphans in PG (Aided)"; exit 5; }
 restart_server || exit 6
 TA0=$(date +%s)
-log "### BRAÇO AIDED-CLOUD — ${NQ} × n=${RUNS} → $STORE_AIDED ###"
+log "### AIDED-CLOUD ARM — ${NQ} × n=${RUNS} → $STORE_AIDED ###"
 $PY scripts/run_matrix.py --runs "$RUNS" --resume --dirs "$QDIR" --benchmark tpcds --timeout 3600 >>"$LOG" 2>&1
-grep -q "== done:" <(tail -5 "$LOG") || { log "⛔ AIDED INTERROMPIDO — sem '== done:'"; exit 7; }
-BA=$(saldo); log "### AIDED DONE · $(( $(date +%s)-TA0 ))s · saldo US\$ $BA ###"
+grep -q "== done:" <(tail -5 "$LOG") || { log "AIDED INTERRUPTED — no '== done:'"; exit 7; }
+BA=$(saldo); log "### AIDED DONE · $(( $(date +%s)-TA0 ))s · balance US\$ $BA ###"
 
-# ── BRAÇO RAW ───────────────────────────────────────────────────────────────────────────────
+# ── RAW ARM ───────────────────────────────────────────────────────────────────────────────
 $SE TWO_AGENT_MODE=off RUN_ARM=raw WRITER_BACKEND=local \
     "SUGGESTION_STORE_DIR=$STORE_RAW" INDEX_SUGGESTION_STORE_DIR=.cache/index_rev_r1_sqlstorm_raw >>"$LOG"
-guarda "$STORE_RAW" raw | tee -a "$LOG"; [ "${PIPESTATUS[0]}" -eq 0 ] || { log "⛔ ABORTANDO (Raw)"; exit 8; }
-orfas | tee -a "$LOG"; [ "${PIPESTATUS[0]}" -eq 0 ] || { log "⛔ ABORTANDO: órfãs no PG (Raw)"; exit 8; }
+guarda "$STORE_RAW" raw | tee -a "$LOG"; [ "${PIPESTATUS[0]}" -eq 0 ] || { log "ABORTING (Raw)"; exit 8; }
+orfas | tee -a "$LOG"; [ "${PIPESTATUS[0]}" -eq 0 ] || { log "ABORTING: orphans in PG (Raw)"; exit 8; }
 restart_server || exit 9
 TR0=$(date +%s)
-log "### BRAÇO RAW — ${NQ} × n=${RUNS} → $STORE_RAW ###"
+log "### RAW ARM — ${NQ} × n=${RUNS} → $STORE_RAW ###"
 $PY scripts/run_matrix.py --runs "$RUNS" --resume --dirs "$QDIR" --benchmark tpcds --timeout 3600 >>"$LOG" 2>&1
-grep -q "== done:" <(tail -5 "$LOG") || { log "⛔ RAW INTERROMPIDO — sem '== done:'"; exit 10; }
+grep -q "== done:" <(tail -5 "$LOG") || { log "RAW INTERRUPTED — no '== done:'"; exit 10; }
 log "### RAW DONE · $(( $(date +%s)-TR0 ))s ###"
 
 BF=$(saldo)
-log "###### R1 SQLStorm (3B) — FIM · $(( $(date +%s)-T0 ))s · saldo US\$ $B0 → $BF ######"
+log "###### R1 SQLStorm (3B) — END · $(( $(date +%s)-T0 ))s · balance US\$ $B0 → $BF ######"

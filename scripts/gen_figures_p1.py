@@ -18,7 +18,7 @@ OUT = "documentation/article/experimentation_article/figures"
 
 
 def alcance(store, cap=3, filtro=None):
-    """Queries com >=1 land, truncando cada query aos `cap` primeiros runs REAIS."""
+    """Queries with >=1 land, truncating each query to its first `cap` REAL runs."""
     d = collections.defaultdict(list)
     for f in sorted(glob.glob(f".cache/suggestions_{store}/*.json")):
         try:
@@ -37,7 +37,7 @@ def alcance(store, cap=3, filtro=None):
 
 
 def f3():
-    """A LEI DO ESCRITOR: ganho × força do achador sozinho, por classe de escritor."""
+    """THE WRITER LAW: gain × strength of the finder alone, per writer class."""
     modelos = [
         ("mistral", "p1_mistral_raw", "p1_mistral_aided_local", "p1cloud_mistral_flash"),
         ("llama", "p1_llama_raw", "p1_llama_aided_local", "p1cloud_llama_flash"),
@@ -70,11 +70,11 @@ def f3():
     fig.tight_layout()
     fig.savefig(f"{OUT}/F3_writer_law.pdf")
     fig.savefig(f"{OUT}/F3_writer_law.png", dpi=200)
-    print(f"  F3: x(raw)={xs} · nuvem={nuv} · local={loc}")
+    print(f"  F3: x(raw)={xs} · cloud={nuv} · local={loc}")
 
 
 def f4():
-    """OS QUATRO QUADRANTES: raw × aided-cloud, por benchmark e engine."""
+    """THE FOUR QUADRANTS: raw × aided-cloud, per benchmark and engine."""
     quad = [
         ("TPC-DS\nPostgreSQL", ("p1_qwen_aided_local_raw", None), ("p1cloud_qwen_flash", None)),
         ("TPC-DS\nMySQL", ("tpcds_mysql", "noplan"), ("p1cloud_qwen_flash_mysql", None)),
@@ -105,7 +105,7 @@ def f4():
     fig.tight_layout()
     fig.savefig(f"{OUT}/F4_quadrants.pdf")
     fig.savefig(f"{OUT}/F4_quadrants.png", dpi=200)
-    print(f"  F4: raw={[f'{v:.0f}' for v in praw]} · nuvem={[f'{v:.0f}' for v in pnuv]} · den={den}")
+    print(f"  F4: raw={[f'{v:.0f}' for v in praw]} · cloud={[f'{v:.0f}' for v in pnuv]} · den={den}")
 
 
 def f5():
@@ -169,9 +169,9 @@ def f5():
     fig.savefig(f"{OUT}/F5_mech_f_collapse.pdf", **_kw)
     fig.savefig(f"{OUT}/F5_mech_f_collapse.png", dpi=200, **_kw)
     mf = [d[0] for d in dados if sum(d) > 0]
-    print(f"  F5: mech_f local={[f'{v:.0f}' for v in mf[:6]]} · nuvem={[f'{v:.0f}' for v in mf[6:]]}")
+    print(f"  F5: mech_f local={[f'{v:.0f}' for v in mf[:6]]} · cloud={[f'{v:.0f}' for v in mf[6:]]}")
 
 
 if __name__ == "__main__":
     f3(); f4(); f5()
-    print(f"  ✅ salvas em {OUT}/ (PDF para o LaTeX, PNG para conferir)")
+    print(f"  saved to {OUT}/ (PDF for LaTeX, PNG for checking)")

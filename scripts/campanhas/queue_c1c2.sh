@@ -13,11 +13,11 @@ P=scripts/campanhas/p1_cloud.sh
 
 while ps -eo stat,args --no-headers | grep "[r]un_matrix.py" | grep -qv "^T"; do sleep 120; done
 log "###### C1 + C2 ######"
-log "⭐ C1 — qwen 8B local FINDS · flash WRITES"
+log "C1 — qwen 8B local FINDS · flash WRITES"
 bash "$O" bash "$P" qwen deepseek-v4-flash 5
 C1_RC=$?
 log "  C1 exit=$C1_RC"
-log "⭐⭐ C2 — CEILING: flash FINDS and flash WRITES (both reason)"
+log "C2 — CEILING: flash FINDS and flash WRITES (both reason)"
 bash "$O" bash "$P" cloud deepseek-v4-flash 5
 C2_RC=$?
 log "  C2 exit=$C2_RC"
@@ -26,8 +26,8 @@ if [ "$C1_RC" -eq 0 ] && [ "$C2_RC" -eq 0 ]; then
   log "###### C1+C2 COMPLETE (exit 0 on both) ######"
   touch .cache/.queue_c1c2.DONE
 else
-  log "⛔ C1+C2 did NOT complete (C1=$C1_RC · C2=$C2_RC) — marker NOT created."
-  log "⛔ The next cloud queue stays WAITING, on purpose. Investigate before proceeding:"
+  log "C1+C2 did NOT complete (C1=$C1_RC · C2=$C2_RC) — marker NOT created."
+  log "The next cloud queue stays WAITING, on purpose. Investigate before proceeding:"
   log "     tail logs/campanhas/p1cloud_qwen_flash.log  ·  tail logs/campanhas/p1cloud_cloud_flash.log"
   exit 1
 fi

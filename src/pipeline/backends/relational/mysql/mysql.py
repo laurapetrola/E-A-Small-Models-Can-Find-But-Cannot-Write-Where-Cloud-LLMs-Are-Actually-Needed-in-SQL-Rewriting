@@ -9,12 +9,12 @@ log = logging.getLogger(__name__)
 
 
 def _index_validation_executed() -> bool:
-    """INDEX_VALIDATION=executed mede o índice candidato por EXECUÇÃO em vez de confiar no custo
-    do planner. Espelha `postgres.py::_index_validation_executed` — mesma variável, mesmo default.
+    """INDEX_VALIDATION=executed measures the candidate index by EXECUTION instead of trusting the
+    planner cost. Mirrors `postgres.py::_index_validation_executed` — same variable, same default.
 
-    O default segue `simulated` para que toda célula medida antes desta mudança conserve o
-    significado exato que tinha. ⛔ Os dois regimes NÃO são comparáveis e nunca devem ser somados
-    na mesma tabela.
+    The default stays `simulated` so that every cell measured before this change keeps the
+    exact meaning it had. The two regimes are NOT comparable and must never be added up
+    in the same table.
     """
     return os.getenv("INDEX_VALIDATION", "simulated").strip().lower() in (
         "executed", "execute", "real", "measured"
@@ -76,27 +76,27 @@ class MySQLBackend(SQLBackend):
         )
 
     def dialect_rule_map(self) -> list[tuple[tuple[str, ...], str]]:
-        """Lever D: (assinatura do erro do MySQL → regra corretiva). A assinatura é o CÓDIGO do erro + um
-        trecho da mensagem do próprio SGBD — nada do nosso benchmark — então no modo reativo o gatilho é o
-        engine, não a nossa amostra. As classes vieram dos erros MEDIDOS nos braços aided-MySQL (M3-cru +
-        M3-A, 2026-07-19); o contador está no comentário p/ rastreabilidade.
+        """Lever D: (MySQL error signature → corrective rule). The signature is the error CODE + a
+        snippet of the DBMS's own message — nothing from our benchmark — so in reactive mode the trigger is the
+        engine, not our sample. The classes came from the errors MEASURED in the aided-MySQL arms (M3-raw +
+        M3-A, 2026-07-19); the count is in the comment for traceability.
 
-        ⚠️ VIÉS DECLARADO: esta lista cobre o que quebrou NESTAS 21 queries. Um erro de dialeto que nunca
-        ocorreu aqui não tem regra — o modo reativo pelo menos não finge que cobre (só dispara no que casa).
-        Cobertura de verdade é o degrau 3 (RAG sobre a doc oficial, [1c]). Agnóstico de benchmark: nenhuma
-        tabela/coluna/nome de query aparece no texto das regras (testado)."""
+        DECLARED BIAS: this list covers what broke on THESE 21 queries. A dialect error that never
+        occurred here has no rule — the reactive mode at least does not pretend to cover it (it only fires on what matches).
+        Real coverage is rung 3 (RAG over the official docs, [1c]). Benchmark-agnostic: no
+        table/column/query name appears in the text of the rules (tested)."""
         return [
-            # 1055 (3×, q51 3/3 — determinístico): ONLY_FULL_GROUP_BY ATIVO nesta instância
+            # 1055 (3×, q51 3/3 — deterministic): ONLY_FULL_GROUP_BY ENABLED on this instance
             (("1055", "not in group by"),
              "- ONLY_FULL_GROUP_BY is ENABLED here: every column in SELECT/ORDER BY that is not inside an "
              "aggregate MUST appear in GROUP BY. This server will NOT pick an arbitrary row like older "
              "versions did.\n"),
-            # 1584 (2×, q40): CAST com tipo do PostgreSQL
+            # 1584 (2×, q40): CAST with a PostgreSQL type
             (("1584", "stored function `cast`", "incorrect parameters in the call to stored function"),
              "- CAST accepts ONLY these types here: SIGNED, UNSIGNED, DECIMAL(p,s), CHAR, DATE, DATETIME, "
              "TIME, BINARY. `numeric`, `int`, `float`, `real`, `text`, `bigint` are NOT valid CAST targets, "
              "and there is no `::type` shorthand. For fractional math use CAST(x AS DECIMAL(38,10)).\n"),
-            # 1064 (3×): construções de outro dialeto que o parser rejeita
+            # 1064 (3×): constructs from another dialect that the parser rejects
             (("1064", "error in your sql syntax"),
              "- These constructs do NOT exist here — use the stated equivalent:\n"
              "    AGG(...) FILTER (WHERE p)  ->  AGG(CASE WHEN p THEN ... END)\n"
@@ -104,7 +104,7 @@ class MySQLBackend(SQLBackend):
              "    a || b  (concatenation)    ->  CONCAT(a, b)\n"
              "    generate_series            ->  an explicit JOIN or derived table\n"
              "    DISTINCT ON                ->  GROUP BY, or a window function with a rank filter\n"),
-            # 1176: dica de índice p/ índice inexistente
+            # 1176: index hint for a non-existent index
             (("1176", "key '"),
              "- Never emit index hints (USE INDEX / FORCE INDEX): the index you name may not exist and the "
              "statement then fails. Let the optimizer choose.\n"),
@@ -125,7 +125,7 @@ class MySQLBackend(SQLBackend):
 
     def explain_analyze(self, query: str, timeout_s: int | None = None, uri: str | None = None) -> dict:
         """Execute query with EXPLAIN ANALYZE (MySQL 8.0.18+) and return plan + actual timing.
-        `uri` = instância SF1 (verify) p/ o fallback de perf quando o full-scale estoura."""
+        `uri` = SF1 instance (verify) for the perf fallback when full scale blows up."""
         try:
             engine = get_engine(uri)
             with engine.connect() as conn:
@@ -241,12 +241,12 @@ class MySQLBackend(SQLBackend):
 
     def sample_hash(self, query: str, timeout_s: int | None = None, uri: str | None = None,
                     full_result_check: bool | None = None) -> tuple[str | None, str | None]:
-        """Digest do gate S=1 — mesmo contrato do PostgreSQL (ver lá).
+        """Digest of the S=1 gate — same contract as PostgreSQL (see there).
 
-        ⛔⛔ NÃO usar `GROUP_CONCAT` para o digest completo no servidor: ele trunca SILENCIOSAMENTE
-           em `group_concat_max_len` (default 1024 bytes) — exatamente o defeito que o modo
-           completo existe para excluir. ⇒ Aqui o digest é feito no CLIENTE, em streaming
-           (`SSCursor` via `stream_results`), sobre as linhas já ordenadas pelo servidor.
+        Do NOT use `GROUP_CONCAT` for the complete digest on the server: it truncates SILENTLY
+           at `group_concat_max_len` (default 1024 bytes) — exactly the defect that the complete
+           mode exists to rule out. ⇒ Here the digest is computed on the CLIENT, streamed
+           (`SSCursor` via `stream_results`), over the rows already ordered by the server.
         """
         from src.pipeline.verification import full_multiset_digest, full_result_check_enabled
         if full_result_check is None:
@@ -264,7 +264,7 @@ class MySQLBackend(SQLBackend):
                     return digest, None
             except Exception as e:
                 return None, str(e)
-        # ── prefix_100: o gate da v1, INALTERADO ─────────────────────────────────────────────
+        # ── prefix_100: the v1 gate, UNCHANGED ─────────────────────────────────────────────
         # Wrap as a derived table and re-sample deterministically. A subquery may itself
         # contain WITH / ORDER BY / LIMIT (valid in MySQL 8), so this handles CTE and
         # window-function queries too — avoids the fragile regex that truncated an ORDER BY
@@ -360,33 +360,33 @@ class MySQLBackend(SQLBackend):
         return tables, relations
 
     def _measured_exec_ms(self, conn, sql: str, reps: int = 3) -> float | None:
-        """Tempo de EXECUÇÃO medido de `sql` numa conexão ABERTA — aquecimento descartado, mediana de N.
+        """EXECUTION time measured for `sql` on an OPEN connection — warm-up discarded, median of N.
 
-        POR QUE EXISTE (02/09). O eixo de índice do MySQL reportava o **custo do planner** enquanto o
-        eixo de reescrita reporta **tempo medido por execução em escala real**. Era inconsistência que
-        um revisor lê numa sentada — e há prova medida de que a estimativa engana: no 29c o modelo de
-        custo previu regressão de +3,46% onde o tempo real regrediu **+29,4%** (direção certa,
-        magnitude errada por ~10x). O `postgres.py` já media assim desde 18/08; o MySQL não, e por isso
-        gravava `validation: "estimated"` — o que fazia o canário RECUSAR a célula C4 (correto: a
-        recomendação repousaria sobre uma estimativa).
+        WHY IT EXISTS (02/09). The MySQL index axis reported the **planner cost** while the
+        rewrite axis reports **time measured by execution at full scale**. It was an inconsistency that
+        a reviewer spots in one sitting — and there is measured proof that the estimate misleads: on 29c the
+        cost model predicted a +3.46% regression where real time regressed **+29.4%** (right direction,
+        wrong magnitude by ~10x). `postgres.py` had measured this way since 18/08; MySQL had not, and so it
+        recorded `validation: "estimated"` — which made the canary REJECT cell C4 (correctly: the
+        recommendation would have rested on an estimate).
 
-        ⚠️ Precisa rodar na conexão DO CHAMADOR: o índice candidato só existe enquanto o
-        `simulate_index` o mantém criado. Abrir uma segunda conexão mediria o banco em outro estado —
-        no MySQL o DDL dá commit implícito, então o índice é visível a todos, mas o `finally` do
-        chamador pode tê-lo derrubado. Medir aqui dentro é o que garante o pareamento.
+        It must run on the CALLER's connection: the candidate index only exists while
+        `simulate_index` keeps it created. Opening a second connection would measure the database in another state —
+        in MySQL DDL does an implicit commit, so the index is visible to everyone, but the caller's
+        `finally` may have dropped it. Measuring in here is what guarantees the pairing.
 
-        ⛔ `max_execution_time` é OBRIGATÓRIO (lição do #orfãos, 24/08 no PostgreSQL): este caminho roda
-        1 aquecimento + N repetições por candidato a índice. Sem limite, uma medição abandonada
-        continua executando depois que o cliente desiste, e essas queries órfãs competem por CPU com a
-        célula viva — e tempo de execução É a medição. O orçamento é generoso de propósito (o ponto é
-        MEDIR, não cortar cedo) mas finito.
-        ⚠️ O `max_execution_time` do MySQL vale só para SELECT e é em MILISSEGUNDOS.
+        `max_execution_time` is MANDATORY (lesson from #orphans, 24/08 on PostgreSQL): this path runs
+        1 warm-up + N repetitions per index candidate. Without a limit, an abandoned measurement
+        keeps executing after the client gives up, and those orphan queries compete for CPU with the
+        live cell — and execution time IS the measurement. The budget is generous on purpose (the point is
+        to MEASURE, not to cut early) but finite.
+        MySQL's `max_execution_time` applies only to SELECT and is in MILLISECONDS.
         """
         import statistics
         budget_ms = int(os.getenv("INDEX_MEASURE_TIMEOUT_S", "180")) * 1000
         try:
             conn.execute(text(f"SET SESSION max_execution_time = {budget_ms}"))
-            conn.execute(text(sql)).fetchall()          # aquecimento, descartado
+            conn.execute(text(sql)).fetchall()          # warm-up, discarded
             times = []
             for _ in range(max(1, reps)):
                 t0 = time.perf_counter()
@@ -394,7 +394,7 @@ class MySQLBackend(SQLBackend):
                 times.append((time.perf_counter() - t0) * 1000)
             return round(statistics.median(times), 3) if times else None
         except Exception as e:
-            log.warning(f"[simulate_index] medicao por execucao falhou: {e}")
+            log.warning(f"[simulate_index] execution measurement failed: {e}")
             return None
         finally:
             try:
@@ -564,7 +564,7 @@ class MySQLBackend(SQLBackend):
         optimized_cost = None
         inner_error = None
         workload_costs: dict = {}
-        # ⭐ tempos medidos por execução (só preenchidos com INDEX_VALIDATION=executed)
+        # times measured by execution (only filled in with INDEX_VALIDATION=executed)
         baseline_ms = None
         optimized_ms = None
         engine = get_engine()
@@ -624,11 +624,11 @@ class MySQLBackend(SQLBackend):
                         except Exception:
                             workload_costs[b["source"]] = None
 
-                    # ⭐ MEDIÇÃO POR EXECUÇÃO (02/09) — o índice temporário ainda está fisicamente
-                    # criado aqui, então este é o ÚNICO ponto em que dá para medir "com índice".
-                    # O "sem índice" é medido depois, fora do bloco, com o índice já derrubado.
-                    # ⚠️ O CREATE INDEX já foi pago acima: antes desta mudança o MySQL pagava o custo
-                    # de CONSTRUIR o índice e mesmo assim só perguntava o custo ao planner.
+                    # MEASUREMENT BY EXECUTION (02/09) — the temporary index is still physically
+                    # created here, so this is the ONLY point at which "with index" can be measured.
+                    # "Without index" is measured later, outside the block, with the index already dropped.
+                    # The CREATE INDEX was already paid for above: before this change MySQL paid the cost
+                    # of BUILDING the index and still only asked the planner for the cost.
                     if _index_validation_executed():
                         optimized_ms = self._measured_exec_ms(conn, query)
                 except Exception as e:
@@ -655,33 +655,33 @@ class MySQLBackend(SQLBackend):
         if inner_error:
             return _error_result(f"simulation failed — {inner_error}")
 
-        # ⭐ BASELINE por execução — medida DEPOIS, com o índice temporário já derrubado.
-        # ⚠️ A ordem importa e é o oposto da intuição: no PostgreSQL o índice vive dentro de uma
-        # transação e some no ROLLBACK, então lá dá para medir os dois lados na mesma sessão. No MySQL
-        # o DDL dá COMMIT IMPLÍCITO — o índice fica visível ao banco inteiro até o DROP. Logo o
-        # "sem índice" só é mensurável aqui, depois do `finally` que o derruba.
-        # ⛔ Só medir a baseline se o lado "com índice" foi medido: um par incompleto não vira número.
+        # BASELINE by execution — measured AFTERWARDS, with the temporary index already dropped.
+        # The order matters and is the opposite of intuition: in PostgreSQL the index lives inside a
+        # transaction and disappears on ROLLBACK, so there both sides can be measured in the same session. In MySQL
+        # DDL does an IMPLICIT COMMIT — the index stays visible to the whole database until the DROP. So
+        # "without index" is only measurable here, after the `finally` that drops it.
+        # Only measure the baseline if the "with index" side was measured: an incomplete pair does not become a number.
         if optimized_ms is not None:
             try:
                 with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn2:
                     baseline_ms = self._measured_exec_ms(conn2, query)
             except Exception as e:
-                log.warning(f"[simulate_index] baseline por execucao falhou: {e}")
+                log.warning(f"[simulate_index] baseline execution measurement failed: {e}")
 
         benefit_pct = None
         if original_cost is not None and optimized_cost is not None and original_cost > 0:
             benefit_pct = round(((original_cost - optimized_cost) / original_cost) * 100, 1)
 
-        # MEDIDO — o número que o paper deve reportar quando INDEX_VALIDATION=executed. Fica SEPARADO
-        # do benefit_pct (a estimativa do planner) para que os dois viajem no registro e a distância
-        # entre eles possa ser reportada, em vez de silenciosamente resolvida.
+        # MEASURED — the number the paper should report when INDEX_VALIDATION=executed. It is kept SEPARATE
+        # from benefit_pct (the planner's estimate) so that both travel in the record and the distance
+        # between them can be reported, instead of silently resolved.
         measured_benefit_pct = None
         if baseline_ms and optimized_ms and baseline_ms > 0:
             measured_benefit_pct = round(((baseline_ms - optimized_ms) / baseline_ms) * 100, 1)
 
-        # ⭐ Quando existe número MEDIDO, a RECOMENDAÇÃO é feita sobre ele — não sobre a estimativa.
-        # Era exatamente esta a inconsistência que travava o C4: recomendar índice no MySQL a partir do
-        # custo do planner, enquanto o eixo de reescrita decide por tempo executado.
+        # When there is a MEASURED number, the RECOMMENDATION is made on it — not on the estimate.
+        # This was exactly the inconsistency that blocked C4: recommending an index on MySQL from the
+        # planner cost, while the rewrite axis decides by executed time.
         decide_pct = measured_benefit_pct if measured_benefit_pct is not None else benefit_pct
         how = ("MEASURED by execution (warm-up + median of 3, index built for real then dropped)"
                if measured_benefit_pct is not None
@@ -707,16 +707,16 @@ class MySQLBackend(SQLBackend):
             "original_plan_cost": original_cost,
             "optimized_plan_cost": optimized_cost,
             "estimated_read_benefit_pct": benefit_pct,
-            # Os DOIS números viajam juntos de propósito: `estimated_read_benefit_pct` é o que o
-            # planner prevê, `measured_read_benefit_pct` é o que a execução mostra. Reportar só o
-            # primeiro é a inconsistência que travou o C4; reportar só o segundo joga fora a
-            # comparação que dá sentido ao ponto.
+            # The TWO numbers travel together on purpose: `estimated_read_benefit_pct` is what the
+            # planner predicts, `measured_read_benefit_pct` is what execution shows. Reporting only the
+            # first is the inconsistency that blocked C4; reporting only the second throws away the
+            # comparison that gives the point its meaning.
             "baseline_exec_ms": baseline_ms,
             "optimized_exec_ms": optimized_ms,
             "measured_read_benefit_pct": measured_benefit_pct,
-            # ⭐ O campo que o canário lê (`canary_check.py::_index_validation`). Antes ele nunca era
-            # escrito aqui, e o `suggestion_store` caía no default "estimated" — foi isso que fez o
-            # canário RECUSAR o C4 duas vezes. A recusa estava certa; faltava o backend medir.
+            # The field the canary reads (`canary_check.py::_index_validation`). Before, it was never
+            # written here, and `suggestion_store` fell back to the default "estimated" — that is what made the
+            # canary REJECT C4 twice. The rejection was right; what was missing was the backend measuring.
             "validation": "executed" if measured_benefit_pct is not None else "estimated",
             "write_overhead_pct": write_overhead_pct,
             "index_size_bytes": None,

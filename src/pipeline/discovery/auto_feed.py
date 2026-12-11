@@ -65,11 +65,11 @@ def _slug(text: str, n: int = 40) -> str:
     return s[:n] or "rule"
 
 
-# ⛔ VAZAMENTO DE BENCHMARK (21/08). Uma regra que carrega LITERAL ou NOME DE TABELA do benchmark
-# ensina o modelo a decorar o TPC-DS/JOB e contamina o held-out, que é a nossa prova
-# anti-memorização. O relatório dry-run de 20/08 trazia DUAS assim entre as 11 candidatas:
+# BENCHMARK LEAKAGE (21/08). A rule that carries a LITERAL or TABLE NAME from the benchmark
+# teaches the model to memorize TPC-DS/JOB and contaminates the held-out set, which is our
+# anti-memorization evidence. The 20/08 dry-run report had TWO such rules among the 11 candidates:
 #   "pre-filter CTE with ca_state = 'TN'"  ·  "replace IN subquery with JOIN to date_dim_filtered"
-# A regra tem de falar da FORMA da query, nunca destes dados.
+# The rule must talk about the SHAPE of the query, never about these data.
 _BENCH_TOKENS = ("store_sales", "web_sales", "catalog_sales", "date_dim", "customer_demographics",
                  "store_returns", "web_returns", "customer_address", "household_demographics",
                  "cast_info", "movie_", "aka_", "d_year", "d_moy", "ss_", "ws_", "cs_", "ca_",
@@ -81,7 +81,7 @@ def _leaks_benchmark(hint: str) -> bool:
     h = (hint or "").lower()
     if any(t in h for t in _BENCH_TOKENS):
         return True
-    return bool(_re.search(r"=\s*'[^']+'|=\s*\d{3,}", h))   # literal de comparação
+    return bool(_re.search(r"=\s*'[^']+'|=\s*\d{3,}", h))   # comparison literal
 
 
 def auto_feed(backend, clusters=None, model_family: str | None = None,
@@ -102,7 +102,7 @@ def auto_feed(backend, clusters=None, model_family: str | None = None,
         distill = lambda c: generate_teaching_hint(c, model_family=model_family)
 
     report: list[dict] = []
-    accepted_hints: list[str] = []   # o que JÁ foi aceito NESTE lote — para o dedup intra-lote
+    accepted_hints: list[str] = []   # what was ALREADY accepted IN THIS batch — for intra-batch dedup
     for c in clusters:
         rep = c.get("representative")
         # RELIABILITY gate (curation): the technique landed reliably with real gain (not 1/3 noise).
@@ -122,16 +122,16 @@ def auto_feed(backend, clusters=None, model_family: str | None = None,
             report.append({"representative": rep, "status": "no_hint"})
             continue
         # SEMANTIC DEDUP: don't add a paraphrase of a rule already in learned_rules.
-        # ⛔ vazamento de benchmark — ver `_leaks_benchmark`
+        # benchmark leakage — see `_leaks_benchmark`
         if _leaks_benchmark(hint):
             report.append({"representative": rep, "status": "rejected_benchmark_leak", "hint": hint})
             continue
         if _is_duplicate(hint, list(load_rules().values()), embed=embed):
             report.append({"representative": rep, "status": "skipped_duplicate", "hint": hint})
             continue
-        # ⛔ DEDUP DENTRO DO LOTE (21/08). O dedup acima só olha as regras JÁ injetadas, nunca
-        # candidata contra candidata — por isso `materialize CTE to avoid recomputation` e
-        # `materilize cte to avoid recomputation` (com typo) passaram AS DUAS no dry-run de 20/08.
+        # INTRA-BATCH DEDUP (21/08). The dedup above only looks at rules ALREADY injected, never
+        # candidate against candidate — which is why `materialize CTE to avoid recomputation` and
+        # `materilize cte to avoid recomputation` (with a typo) BOTH passed in the 20/08 dry-run.
         if _is_duplicate(hint, accepted_hints, embed=embed):
             report.append({"representative": rep, "status": "skipped_duplicate_in_batch", "hint": hint})
             continue

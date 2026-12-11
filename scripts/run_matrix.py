@@ -92,11 +92,11 @@ def preflight(files):
         try:
             ex = backend.explain(sql)
             if ex.get("error"):
-                broken.append(_stem(f)); print(f"  ❌ {_stem(f)}: {str(ex['error'])[:90]}")
+                broken.append(_stem(f)); print(f"  FAIL {_stem(f)}: {str(ex['error'])[:90]}")
             else:
-                print(f"  ✅ {_stem(f)}")
+                print(f"  OK {_stem(f)}")
         except Exception as e:
-            broken.append(_stem(f)); print(f"  ❌ {_stem(f)}: {str(e)[:90]}")
+            broken.append(_stem(f)); print(f"  FAIL {_stem(f)}: {str(e)[:90]}")
     print(f"\n== {len(files)-len(broken)} ok, {len(broken)} broken on this engine ==")
     if broken:
         print(f"broken: {sorted(broken)}\n→ fix the dialect of these before running the matrix here.")
@@ -166,7 +166,7 @@ def matrix(files, runs, timeout, resume=False, stream=False):
     engine = os.getenv("DB_TYPE", "?")
     arm = "guided" if os.getenv("APPLY_HEURISTICS", "").strip().lower() in ("1", "true", "on", "yes") else "unaided"
     if os.getenv("DISABLE_SEMANTIC_CACHE", "").strip().lower() not in ("1", "true", "on", "yes"):
-        print("⚠️  DISABLE_SEMANTIC_CACHE is NOT on in the server's .env — repeated runs may hit the cache "
+        print("DISABLE_SEMANTIC_CACHE is NOT on in the server's .env — repeated runs may hit the cache "
               "(cache_hit skips the model). Set it + restart the server before measuring.")
     from src.pipeline.nodes.corrector import two_agent_mode, writer_label
     writer_tag = f" writer={writer_label()}" if two_agent_mode() else ""
@@ -255,7 +255,7 @@ def matrix(files, runs, timeout, resume=False, stream=False):
         print(f"→ re-run only them after fixing: python scripts/run_matrix.py --runs {runs} --only {' '.join(bad)}")
 
     if ok == 0 and fail:
-        print("⛔ NO run was measured and there were FAILURES — exiting with code 2 so the chain does NOT treat this as complete.")
+        print("NO run was measured and there were FAILURES — exiting with code 2 so the chain does NOT treat this as complete.")
         return 2
     return 0
 

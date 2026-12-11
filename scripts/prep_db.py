@@ -71,7 +71,7 @@ def _canary(label: str, uri: str | None) -> bool:
                     "ORDER BY reltuples DESC LIMIT 1")).fetchone()
                 ok = (n or 0) > 0 and bool(mx and (mx[1] or 0) > 0)
                 detail = f"{n} columns with stats · largest table {mx[0]}={mx[1]} rows" if mx else f"{n} stats"
-        mark = "✅ stats OK" if ok else "❌ FLAT (stats missing — DO NOT run the campaign!)"
+        mark = "stats OK" if ok else "FLAT (stats missing — DO NOT run the campaign!)"
         print(f"  {label}: {mark} — {detail}  ({uri.split('@')[-1]})")
         return ok
     except Exception as e:
@@ -93,9 +93,9 @@ def main():
     ok_verify = _canary("verify ", os.getenv("VERIFY_DB_URI"))
     print()
     if ok_main and ok_verify:
-        print("✅ READY — stats OK on main and verify. You can run the campaign.")
+        print("READY — stats OK on main and verify. You can run the campaign.")
     else:
-        print("❌ STOP — stats missing. Run ANALYZE / check the DB before any run (silent failure).")
+        print("STOP — stats missing. Run ANALYZE / check the DB before any run (silent failure).")
         sys.exit(1)
 
 

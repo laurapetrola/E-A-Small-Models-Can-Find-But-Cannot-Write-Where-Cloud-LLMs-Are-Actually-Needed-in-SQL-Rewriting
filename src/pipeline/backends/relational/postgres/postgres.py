@@ -115,13 +115,13 @@ class PostgresBackend(SQLBackend):
 
     def sample_hash(self, query: str, timeout_s: int | None = None, uri: str | None = None,
                     full_result_check: bool | None = None) -> tuple[str | None, str | None]:
-        """Digest do gate S=1.
+        """Digest of the S=1 gate.
 
-        R2-D1 (revisão EDBT 2027): `full_result_check` — None ⇒ lê `FULL_RESULT_CHECK` (default
-        LIGADO). Ligado ⇒ `full_multiset`: o result-set INTEIRO, em streaming, sem `LIMIT`.
-        Desligado ⇒ `prefix_100`: o gate da v1, ⛔ BYTE-IDÊNTICO ao de antes (não foi reescrito —
-        o corpo antigo está logo abaixo, intacto). Os dois digests têm formatos diferentes de
-        propósito: só se comparam DENTRO do mesmo modo, e o modo vai gravado no trace.
+        R2-D1 (EDBT 2027 revision): `full_result_check` — None ⇒ reads `FULL_RESULT_CHECK` (default
+        ON). On ⇒ `full_multiset`: the ENTIRE result set, streamed, without `LIMIT`.
+        Off ⇒ `prefix_100`: the v1 gate, BYTE-IDENTICAL to before (it was not rewritten —
+        the old body is right below, intact). The two digests have different formats on
+        purpose: they are only compared WITHIN the same mode, and the mode is recorded in the trace.
         """
         from src.pipeline.verification import full_multiset_digest, full_result_check_enabled
         if full_result_check is None:
@@ -133,15 +133,15 @@ class PostgresBackend(SQLBackend):
                 with engine.connect() as conn:
                     budget = timeout_s or int(os.getenv("SAMPLE_HASH_TIMEOUT_S", "120"))
                     conn.execute(text(f"SET statement_timeout = '{budget}s'"))
-                    # ⭐ stream_results: cursor do lado do servidor ⇒ memória limitada. Sem isto o
-                    #    psycopg2 traz o result-set INTEIRO para o cliente antes da 1.ª linha.
+                    # stream_results: server-side cursor ⇒ bounded memory. Without this
+                    #    psycopg2 brings the ENTIRE result set to the client before the 1st row.
                     result = conn.execution_options(stream_results=True, max_row_buffer=5000) \
                                  .execute(text(self._ordered_sample_sql(conn, stripped, None)))
                     digest, _n = full_multiset_digest(result)
                     return digest, None
             except Exception as e:
                 return None, str(e)
-        # ── prefix_100: o gate da v1, INALTERADO ─────────────────────────────────────────────
+        # ── prefix_100: the v1 gate, UNCHANGED ─────────────────────────────────────────────
         # Wrap as a derived table and re-sample deterministically. A subquery may itself
         # contain WITH / ORDER BY / LIMIT (valid in PG and MySQL 8), so this handles CTE and
         # window-function queries too — avoids the fragile regex that truncated an ORDER BY
@@ -663,7 +663,7 @@ Return ONLY this JSON structure — no explanation outside the JSON:
         warm-up-then-median discipline the S=1 gate uses — but bound to an existing session.
         """
         import statistics
-        # ⚠️ statement_timeout IS MANDATORY HERE (fixed 2026-08-24 — this was the orphan factory).
+        # statement_timeout IS MANDATORY HERE (fixed 2026-08-24 — this was the orphan factory).
         #   This path ran FOUR unbounded EXPLAIN ANALYZE per index candidate (1 warm-up + 3 reps) with
         #   no statement_timeout at all, while every other execution path in this file sets one. The
         #   consequences, all traced back to here:
@@ -876,7 +876,7 @@ Return ONLY this JSON structure — no explanation outside the JSON:
     def _run_explain(self, sql: str, analyze: bool, timeout_s: int | None = None, uri: str | None = None) -> dict:
         flags = "ANALYZE, FORMAT JSON" if analyze else "FORMAT JSON"
         try:
-            engine = get_engine(uri)   # uri = instância SF1 (verify) p/ o fallback de perf quando o full-scale estoura
+            engine = get_engine(uri)   # uri = SF1 instance (verify) for the perf fallback when full scale blows up
             with engine.connect() as conn:
                 if analyze:
                     budget = timeout_s or int(os.getenv("EXPLAIN_ANALYZE_TIMEOUT_S", "120"))

@@ -90,7 +90,7 @@ def evaluate_discovery_criteria(
     return CriteriaResult(passed=tier is not None, tier=tier, reasons=reasons)
 
 
-# --- Hint-B (degrau 1) gate — DISTINCT from the detector gate above ----------------------------------
+# --- Hint-B (rung 1) gate — DISTINCT from the detector gate above ----------------------------------
 # The DETECTOR (hardcoded, production) keeps the strict requirements of evaluate_discovery_criteria
 # (convergent / single_model tier + gain + the human's held-out + equivalence-oracle validation), because
 # it is permanent production code applied to every matching query with NO LLM. The hint-B is only an
@@ -129,7 +129,7 @@ class TeachableResult:
 
 
 def evaluate_teachable(cluster: dict, backend) -> TeachableResult:
-    """Hint-B (degrau 1) gate. Teaching a technique is worth it when BOTH hold:
+    """Hint-B (rung 1) gate. Teaching a technique is worth it when BOTH hold:
       (1) >= 1 model LANDED it (outcome=rewrite_correct) — proves the gain EXISTS and gives the worked
           before→after the teacher writes the hint from;
       (2) >= 1 OTHER model GENUINELY reached it but did NOT land — a model that WANTS the technique but

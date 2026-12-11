@@ -17,7 +17,7 @@ _saldo(){
 _check_saldo(){
   local s; s=$(_saldo); log "   balance: US\$ ${s:-?}"
   if [ -n "${s:-}" ] && [ "$(echo "$s < 1.00" | bc -l 2>/dev/null)" = "1" ]; then
-    log "⛔ BALANCE BELOW US\$ 1.00 — stopping BEFORE spending. Top up and relaunch."; exit 9
+    log "BALANCE BELOW US\$ 1.00 — stopping BEFORE spending. Top up and relaunch."; exit 9
   fi
 }
 _ocupada(){
@@ -37,7 +37,7 @@ bash "$O" bash "$P" deepseek deepseek-v4-flash 3
 _RC=$?
 log "   P1-1c exit=$_RC · balance: US\$ $(_saldo)"
 if [ "$_RC" -ne 0 ]; then
-  log "###### ⛔ P1-1c stopped (rc=$_RC) — NOT continuing to P1-1a ######"; exit "$_RC"
+  log "###### P1-1c stopped (rc=$_RC) — NOT continuing to P1-1a ######"; exit "$_RC"
 fi
 
 _check_saldo

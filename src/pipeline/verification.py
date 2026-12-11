@@ -1,26 +1,26 @@
-"""R2-D1 / R2-R1 — modo de verificação do gate S=1 e metadados de trace da revisão (EDBT 2027, #266).
+"""R2-D1 / R2-R1 — verification mode of the S=1 gate and revision trace metadata (EDBT 2027, #266).
 
-⭐ O QUE ESTE MÓDULO FAZ. Centraliza três decisões que o revisor #2 pediu explícitas:
+WHAT THIS MODULE DOES. It centralizes three decisions that reviewer #2 asked to be made explicit:
 
-  1. MODO DO DIGEST — `full_multiset` (o result-set INTEIRO, ordenado) vs `prefix_100` (as 100
-     primeiras, o gate da submissão v1). Default: `full_multiset`. ⛔ `prefix_100` só quando se
-     pede EXPLICITAMENTE, para reproduzir a v1 (`FULL_RESULT_CHECK=off`).
-  2. ESCALA — em que instância a equivalência foi estabelecida: a primária (`SF20`) ou o
-     fallback de verificação (`SF1_fallback`). Responde ao R2-D2.
-  3. PAREAMENTO σ — um identificador estável da estratégia que o FIND produziu e o WRITE
-     consumiu. Responde ao R2-R2(c): torna o protocolo de auditoria pareado verificável no trace.
+  1. DIGEST MODE — `full_multiset` (the ENTIRE result set, ordered) vs `prefix_100` (the first
+     100 rows, the gate of the v1 submission). Default: `full_multiset`. `prefix_100` only when
+     requested EXPLICITLY, to reproduce v1 (`FULL_RESULT_CHECK=off`).
+  2. SCALE — on which instance equivalence was established: the primary one (`SF20`) or the
+     verification fallback (`SF1_fallback`). Answers R2-D2.
+  3. σ PAIRING — a stable identifier of the strategy that the FIND produced and the WRITE
+     consumed. Answers R2-R2(c): makes the paired audit protocol verifiable in the trace.
 
-⛔⛔ REPRODUTIBILIDADE DA v1. Os 2.014 traces em `.cache/` foram gravados com `prefix_100` e
-   ⛔ NÃO são tocados. `FULL_RESULT_CHECK=off` reproduz o gate da v1 BYTE-IDÊNTICO — o caminho
-   antigo de `sample_hash` foi mantido intacto, não reescrito. Os traces novos levam
-   `verification_mode`, por isso nunca se confundem com os da v1.
+v1 REPRODUCIBILITY. The 2,014 traces in `.cache/` were recorded with `prefix_100` and
+   are NOT touched. `FULL_RESULT_CHECK=off` reproduces the v1 gate BYTE-IDENTICALLY — the old
+   `sample_hash` path was kept intact, not rewritten. New traces carry
+   `verification_mode`, so they are never confused with the v1 ones.
 
-⚠️ O QUE A MEDIÇÃO JÁ DISSE SOBRE ISTO (21/11/2026, `scripts/verify_full_resultset.py`): no
-   corpus da v1 a mudança é VAZIA — 16 das 19 queries TPC-DS com land trazem `LIMIT 100` +
-   `ORDER BY` na própria especificação (≤100 linhas por construção), as 2 sem `LIMIT` devolvem
-   59 e 1 linhas em SF20, e todo o JOB é `SELECT MIN(...)` (1 linha). Re-verificados 23/23 pares
-   com digest idêntico no conjunto completo. ⇒ O default novo NÃO altera nenhum resultado da v1;
-   ele importa para as cargas NOVAS da revisão (SQLStorm), cujas queries não trazem esse teto.
+WHAT THE MEASUREMENT ALREADY SAID ABOUT THIS (21/11/2026, `scripts/verify_full_resultset.py`): on
+   the v1 corpus the change is EMPTY — 16 of the 19 TPC-DS queries with a land carry `LIMIT 100` +
+   `ORDER BY` in the specification itself (≤100 rows by construction), the 2 without `LIMIT` return
+   59 and 1 rows at SF20, and all of JOB is `SELECT MIN(...)` (1 row). Re-verified 23/23 pairs
+   with an identical digest on the complete set. ⇒ The new default does NOT change any v1 result;
+   it matters for the NEW workloads of the revision (SQLStorm), whose queries do not carry that ceiling.
 """
 from __future__ import annotations
 
@@ -36,10 +36,10 @@ SCALE_FALLBACK = "SF1_fallback"
 
 
 def full_result_check_enabled() -> bool:
-    """Default LIGADO. ⛔ Desligar só para reproduzir a v1: `FULL_RESULT_CHECK=off`.
+    """Default ON. Turn it off only to reproduce v1: `FULL_RESULT_CHECK=off`.
 
-    ⚠️ Ausente ⇒ ligado. Um valor que não seja explicitamente "off/false/0/no" também liga —
-       o modo fraco tem de ser PEDIDO, nunca o resultado de um typo no `.env`.
+    Absent ⇒ on. A value that is not explicitly "off/false/0/no" also turns it on —
+       the weak mode has to be REQUESTED, never the result of a typo in `.env`.
     """
     v = os.getenv("FULL_RESULT_CHECK", "").strip().lower()
     return v not in ("0", "false", "off", "no")
@@ -51,11 +51,11 @@ def verification_mode(full: bool | None = None) -> str:
 
 
 def scale_factor_label(sf1_fallback: bool) -> str:
-    """A escala em que o S=1 foi estabelecido.
+    """The scale at which S=1 was established.
 
-    ⚠️ O rótulo da instância PRIMÁRIA vem de `PRIMARY_SCALE_LABEL` (default `SF20`), porque o
-       IMDb/JOB não tem fator de escala: nessas células defina `PRIMARY_SCALE_LABEL=full`.
-       ⛔ Não deixar o default dizer `SF20` numa célula de IMDb — seria um rótulo falso no trace.
+    The label of the PRIMARY instance comes from `PRIMARY_SCALE_LABEL` (default `SF20`), because
+       IMDb/JOB has no scale factor: in those cells set `PRIMARY_SCALE_LABEL=full`.
+       Do not let the default say `SF20` in an IMDb cell — it would be a false label in the trace.
     """
     if sf1_fallback:
         return SCALE_FALLBACK
@@ -63,14 +63,14 @@ def scale_factor_label(sf1_fallback: bool) -> str:
 
 
 def paired_strategy_id(strategy: str | None) -> str | None:
-    """Identificador estável de σ: SHA-256[:12] da estratégia em linguagem natural.
+    """Stable identifier of σ: SHA-256[:12] of the natural-language strategy.
 
-    ⭐ Liga o OUTPUT do FIND ao INPUT do WRITE. Mesmo formato do `query_hash`
-       (`strategy_cache.py:102`), para se poder cruzar os dois.
-    ⚠️ Hash da estratégia NÃO mascarada (a que o FIND produziu). Com `MASKING=on` o WRITE recebe a
-       versão mascarada — que é função DETERMINÍSTICA desta, logo o par continua identificado.
-    ⚠️ Normaliza só espaço em branco; ⛔ não normaliza caixa nem pontuação, porque duas
-       estratégias que diferem nisso SÃO duas estratégias diferentes para o modelo.
+    Links the OUTPUT of the FIND to the INPUT of the WRITE. Same format as `query_hash`
+       (`strategy_cache.py:102`), so the two can be cross-referenced.
+    Hash of the UNMASKED strategy (the one the FIND produced). With `MASKING=on` the WRITE receives the
+       masked version — which is a DETERMINISTIC function of this one, so the pair stays identified.
+    Normalizes whitespace only; it does not normalize case or punctuation, because two
+       strategies that differ in those ARE two different strategies for the model.
     """
     if not strategy or not strategy.strip():
         return None
@@ -78,15 +78,15 @@ def paired_strategy_id(strategy: str | None) -> str | None:
 
 
 def classify_own_limit(sql: str | None) -> str:
-    """Como a query ORIGINAL se comporta quanto ao seu PRÓPRIO `LIMIT` (não o do gate).
+    """How the ORIGINAL query behaves with respect to its OWN `LIMIT` (not the gate's).
 
-    `lim_ord`   → `LIMIT n` com `ORDER BY` antes: ≤n linhas, determinístico.
-    `lim_noord` → `LIMIT n` SEM `ORDER BY`: ⛔ a própria query é não-determinística — QUAIS n linhas
-                  devolve é escolha do plano. Equivalência a nível de SQL é mal-definida.
-    `nolimit`   → sem `LIMIT` próprio: o único caso em que pode existir linha 101.
+    `lim_ord`   → `LIMIT n` preceded by `ORDER BY`: ≤n rows, deterministic.
+    `lim_noord` → `LIMIT n` WITHOUT `ORDER BY`: the query itself is non-deterministic — WHICH n rows
+                  it returns is up to the plan. SQL-level equivalence is ill-defined.
+    `nolimit`   → no `LIMIT` of its own: the only case in which a row 101 can exist.
 
-    ⭐ Mesmo classificador de `scripts/verify_full_resultset.py`, para os traces novos e a auditoria
-       da v1 falarem a mesma língua.
+    Same classifier as `scripts/verify_full_resultset.py`, so the new traces and the v1 audit
+       speak the same language.
     """
     s = " ".join((sql or "").split()).lower().rstrip(";").strip()
     m = re.search(r"\blimit\s+(\d+)\s*$", s)
@@ -94,20 +94,20 @@ def classify_own_limit(sql: str | None) -> str:
         return "nolimit"
     if re.search(r"\border\s+by\b", s[: m.start()][-400:]):
         return "lim_ord"
-    # ⛔⛔ `LIMIT` sem `ORDER BY` só é não-determinístico se houver MAIS DE UMA linha por onde escolher.
-    #    Um agregado ESCALAR no nível de fora (só funções de agregação, sem GROUP BY) devolve EXATAMENTE
-    #    1 linha ⇒ o `LIMIT` é um no-op e o resultado é determinístico. É o caso da TPC-DS q38
-    #    (`select count(*) from (... intersect ...) hot_cust limit 100` → 1 linha em SF20).
-    #    A versão anterior olhava só a sintaxe e gravava `nondeterministic_own_limit=True` para ela —
-    #    um metadado FALSO, e uma ressalva falsa que chegou a ir para o texto do §5.4.
+    # `LIMIT` without `ORDER BY` is only non-deterministic if there is MORE THAN ONE row to choose from.
+    #    A SCALAR aggregate at the outer level (aggregate functions only, no GROUP BY) returns EXACTLY
+    #    1 row ⇒ the `LIMIT` is a no-op and the result is deterministic. That is the case of TPC-DS q38
+    #    (`select count(*) from (... intersect ...) hot_cust limit 100` → 1 row at SF20).
+    #    The previous version only looked at the syntax and recorded `nondeterministic_own_limit=True` for it —
+    #    a FALSE piece of metadata, and a false caveat that even made it into the text of §5.4.
     return "lim_scalar" if _is_scalar_aggregate(sql) else "lim_noord"
 
 
 def _is_scalar_aggregate(sql: str | None) -> bool:
-    """O SELECT de fora devolve exatamente 1 linha? (só agregados na projeção, sem GROUP BY.)
+    """Does the outer SELECT return exactly 1 row? (aggregates only in the projection, no GROUP BY.)
 
-    ⚠️ Conservador: qualquer falha de parse ⇒ False ⇒ a query continua marcada `lim_noord`. Na dúvida
-       o trace sobre-avisa, ⛔ nunca sub-avisa.
+    Conservative: any parse failure ⇒ False ⇒ the query stays marked `lim_noord`. When in doubt
+       the trace over-warns, never under-warns.
     """
     try:
         import sqlglot
@@ -125,16 +125,16 @@ def _is_scalar_aggregate(sql: str | None) -> bool:
 
 
 def full_multiset_digest(rows) -> tuple[str, int]:
-    """Digest do result-set COMPLETO, como MULTICONJUNTO. Devolve (md5_hex, n_linhas).
+    """Digest of the COMPLETE result set, as a MULTISET. Returns (md5_hex, n_rows).
 
-    ⭐ PRESERVA DUPLICADOS E NULLs: cada linha entra uma vez por ocorrência (não é um conjunto), e
-       `str(row)` rende NULL como `None` — distinto de string vazia.
-    ⭐ STREAMING: hash incremental, ⛔ sem materializar a lista. O caminho `prefix_100` podia fazer
-       `fetchall()` porque tinha teto de 100; aqui não há teto.
-    ⚠️ PRESSUPÕE `rows` JÁ em ordem total — garantida pelo `ORDER BY` posicional em TODAS as colunas
-       de `_ordered_sample_sql`. Essa ordem é total a menos de tuplos IDÊNTICOS, que são
-       indistinguíveis — logo o digest é canónico para o multiconjunto.
-    ⚠️ Separador `\\n` + contagem no fim: sem eles, ("ab","c") e ("a","bc") colidiriam.
+    PRESERVES DUPLICATES AND NULLs: each row goes in once per occurrence (it is not a set), and
+       `str(row)` renders NULL as `None` — distinct from the empty string.
+    STREAMING: incremental hash, without materializing the list. The `prefix_100` path could do
+       `fetchall()` because it had a ceiling of 100; here there is no ceiling.
+    ASSUMES `rows` ALREADY in a total order — guaranteed by the positional `ORDER BY` on ALL columns
+       of `_ordered_sample_sql`. That order is total up to IDENTICAL tuples, which are
+       indistinguishable — so the digest is canonical for the multiset.
+    `\\n` separator + count at the end: without them, ("ab","c") and ("a","bc") would collide.
     """
     h = hashlib.md5()
     n = 0

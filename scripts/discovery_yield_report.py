@@ -71,7 +71,7 @@ def main():
          "across the corpus (≈10 families after collapsing paraphrases). Discovery reads **a single**",
          "directory at a time (`SUGGESTION_STORE_DIR`), and the 2 rules came from one store, back when",
          "the corpus was small.\n",
-         "⚠️ **The `reason` column shows only the tests that FAILED** (`✗`). An earlier version "
+         "**The `reason` column shows only the tests that FAILED** (`✗`). An earlier version "
          "printed every criterion name due to a dict-reading bug — if you saw "
          "`frequency; cross_model; gain` with no `✗`, that was it.\n",
          "## Where each candidate dies\n",
@@ -95,7 +95,7 @@ def main():
         else:
             why = "—"
         L.append(f"| {rep} | `{r.get('status')}` | {why[:90].replace('|', '/')} |")
-    L += ["", "## ⛔ What NOT to do with this report\n",
+    L += ["", "## What NOT to do with this report\n",
           "**Do not inject anything until the campaign closes.** The contour law compares llama / qwen /",
           "mistral receiving **the same** rules. Injecting now would give mistral a different set, and the",
           "curve would measure *how many rules* instead of *capacity of the receiver*. If a new set is",

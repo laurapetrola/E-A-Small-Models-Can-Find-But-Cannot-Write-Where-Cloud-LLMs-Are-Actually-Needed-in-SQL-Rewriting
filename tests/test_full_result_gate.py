@@ -1,15 +1,15 @@
-"""R2-D1 (revisão EDBT 2027, #266) — o gate S=1 tem de rejeitar divergência DEPOIS da linha 100.
+"""R2-D1 (EDBT 2027 revision, #266) — the S=1 gate must reject divergence AFTER row 100.
 
-O revisor #2: *"Two outputs can have the same cardinality and prefix but differ in row 101 or
-later."* Estes testes constroem exatamente esse caso e provam as DUAS coisas que a resposta precisa:
+Reviewer #2: *"Two outputs can have the same cardinality and prefix but differ in row 101 or
+later."* These tests build exactly that case and prove the TWO things the response needs:
 
-  1. o gate da v1 (`prefix_100`) NÃO vê a diferença — o revisor tem razão sobre o mecanismo;
-  2. o gate novo (`full_multiset`) VÊ — e rejeita (S=0).
+  1. the v1 gate (`prefix_100`) does NOT see the difference — the reviewer is right about the mechanism;
+  2. the new gate (`full_multiset`) DOES — and rejects it (S=0).
 
-⭐ Os testes de banco usam uma CTE recursiva: ⛔ não criam tabela, não escrevem, correm em qualquer
-   servidor. Saltam (skip) se o servidor não responder — ⛔ nunca passam em silêncio sem banco.
-   URIs: `TEST_PG_URI` / `TEST_MYSQL_URI`; sem elas, tenta-se o `VERIFY_DB_URI` do `.env` e a URI
-   documentada do `tpcds-mysql`.
+The database tests use a recursive CTE: they do not create tables, do not write, and run on any
+   server. They skip if the server does not respond — they never pass silently without a database.
+   URIs: `TEST_PG_URI` / `TEST_MYSQL_URI`; without them, the `VERIFY_DB_URI` from `.env` and the
+   documented `tpcds-mysql` URI are tried.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ import pytest
 
 from src.pipeline import verification as V
 
-# ── o caso do revisor: 150 linhas, iguais até à 100, a 101 difere só numa coluna ───────────
+# ── the reviewer's case: 150 rows, equal up to row 100, row 101 differs in a single column ───────────
 N, ROW_DIVERGE = 150, 101
 
 
@@ -31,23 +31,23 @@ def _rows(diverge: bool) -> list[tuple]:
 
 
 def _v1_prefix_digest(rows: list[tuple]) -> str:
-    """A fórmula EXATA do gate da v1 (`postgres.py`/`mysql.py`, caminho `prefix_100`)."""
+    """The EXACT formula of the v1 gate (`postgres.py`/`mysql.py`, `prefix_100` path)."""
     return hashlib.md5(json.dumps(sorted(str(r) for r in rows[:V.PREFIX_N])).encode()).hexdigest()
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════
-# 1. Python puro — o mecanismo
+# 1. Pure Python — the mechanism
 # ═════════════════════════════════════════════════════════════════════════════════════════
 
 def test_row101_v1_prefix_is_blind():
-    """⭐ O revisor tem razão sobre a v1: o prefixo de 100 é IGUAL nos dois result-sets."""
+    """The reviewer is right about v1: the 100-row prefix is EQUAL in both result sets."""
     a, b = _rows(False), _rows(True)
-    assert len(a) == len(b) == N                       # mesma cardinalidade (a camada 2 também passa)
+    assert len(a) == len(b) == N                       # same cardinality (layer 2 passes too)
     assert _v1_prefix_digest(a) == _v1_prefix_digest(b)
 
 
 def test_row101_full_multiset_rejects():
-    """⭐ O gate novo vê a linha 101 e REJEITA."""
+    """The new gate sees row 101 and REJECTS it."""
     da, na = V.full_multiset_digest(_rows(False))
     db, nb = V.full_multiset_digest(_rows(True))
     assert na == nb == N
@@ -55,29 +55,29 @@ def test_row101_full_multiset_rejects():
 
 
 def test_full_multiset_accepts_identical():
-    """⛔ Sem falso S≠1: result-sets idênticos dão digest idêntico."""
+    """No false S≠1: identical result sets give an identical digest."""
     assert V.full_multiset_digest(_rows(False)) == V.full_multiset_digest(_rows(False))
 
 
 @pytest.mark.parametrize("a,b,porque", [
-    ([(1,), (1,)], [(1,)], "duplicados contam — é MULTIconjunto, não conjunto"),
-    ([(None,)], [("",)], "NULL é distinto de string vazia"),
-    ([("ab",), ("c",)], [("a",), ("bc",)], "o separador impede colisão por concatenação"),
-    ([], [(1,)], "vazio é distinto de não-vazio"),
+    ([(1,), (1,)], [(1,)], "duplicates count — it is a MULTIset, not a set"),
+    ([(None,)], [("",)], "NULL is distinct from the empty string"),
+    ([("ab",), ("c",)], [("a",), ("bc",)], "the separator prevents collisions by concatenation"),
+    ([], [(1,)], "empty is distinct from non-empty"),
 ])
 def test_full_multiset_semantics(a, b, porque):
     assert V.full_multiset_digest(a)[0] != V.full_multiset_digest(b)[0], porque
 
 
 def test_digest_is_streaming_not_materializing():
-    """⭐ Consome um GERADOR sem o materializar — o modo completo não tem teto de linhas."""
+    """Consumes a GENERATOR without materializing it — the complete mode has no row ceiling."""
     gen = (r for r in _rows(False))
     digest, n = V.full_multiset_digest(gen)
     assert n == N and len(digest) == 32
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════
-# 2. Compatibilidade retroativa — a v1 reproduz BYTE-IDÊNTICA
+# 2. Backward compatibility — v1 reproduces BYTE-IDENTICALLY
 # ═════════════════════════════════════════════════════════════════════════════════════════
 
 def _fake_conn(ncols: int):
@@ -87,7 +87,7 @@ def _fake_conn(ncols: int):
 
 
 def test_ordered_sample_sql_v1_byte_identical():
-    """⛔ Os chamadores da v1 passam `100`: o SQL tem de sair IGUAL ao de antes da mudança."""
+    """v1 callers pass `100`: the SQL must come out IDENTICAL to before the change."""
     from src.pipeline.backends.relational.sql import SQLBackend
     sql = SQLBackend._ordered_sample_sql(None, _fake_conn(3), "SELECT a,b,c FROM t", 100)
     assert sql == "SELECT * FROM (SELECT a,b,c FROM t) AS _sample ORDER BY 1, 2, 3 LIMIT 100"
@@ -101,11 +101,11 @@ def test_ordered_sample_sql_full_has_no_limit():
 
 
 @pytest.mark.parametrize("valor,esperado", [
-    (None, True), ("", True), ("on", True), ("1", True), ("lixo", True),   # ⛔ typo NÃO desliga
+    (None, True), ("", True), ("on", True), ("1", True), ("lixo", True),   # a typo does NOT turn it off
     ("off", False), ("false", False), ("0", False), ("no", False), ("OFF", False),
 ])
 def test_flag_default_on_and_explicit_off(monkeypatch, valor, esperado):
-    """O modo fraco tem de ser PEDIDO. Ausência ou typo ⇒ `full_multiset`."""
+    """The weak mode has to be REQUESTED. Absence or typo ⇒ `full_multiset`."""
     if valor is None:
         monkeypatch.delenv("FULL_RESULT_CHECK", raising=False)
     else:
@@ -115,19 +115,19 @@ def test_flag_default_on_and_explicit_off(monkeypatch, valor, esperado):
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════
-# 3. Metadados do trace (R2-D2, R2-R2(c))
+# 3. Trace metadata (R2-D2, R2-R2(c))
 # ═════════════════════════════════════════════════════════════════════════════════════════
 
 @pytest.mark.parametrize("sql,classe", [
     ("SELECT a FROM t ORDER BY a LIMIT 100", "lim_ord"),
-    ("SELECT a FROM (SELECT a FROM t) x LIMIT 100", "lim_noord"),   # ⛔ não-determinística
+    ("SELECT a FROM (SELECT a FROM t) x LIMIT 100", "lim_noord"),   # non-deterministic
     ("SELECT MIN(a) FROM t", "nolimit"),
     ("select a from t order by a desc\n limit 100 ;", "lim_ord"),
-    # ⭐ a TPC-DS q38: LIMIT sem ORDER BY, mas count(*) escalar ⇒ 1 linha ⇒ DETERMINÍSTICA
+    # TPC-DS q38: LIMIT without ORDER BY, but scalar count(*) ⇒ 1 row ⇒ DETERMINISTIC
     ("select count(*) from (select distinct a from t intersect select distinct a from u) h limit 100",
      "lim_scalar"),
     ("SELECT MIN(a) AS x, MAX(b) FROM t LIMIT 100", "lim_scalar"),
-    ("SELECT a, COUNT(*) FROM t GROUP BY a LIMIT 100", "lim_noord"),   # GROUP BY ⇒ várias linhas
+    ("SELECT a, COUNT(*) FROM t GROUP BY a LIMIT 100", "lim_noord"),   # GROUP BY ⇒ several rows
 ])
 def test_classify_own_limit(sql, classe):
     assert V.classify_own_limit(sql) == classe
@@ -136,7 +136,7 @@ def test_classify_own_limit(sql, classe):
 def test_paired_strategy_id_stable_and_whitespace_only():
     s = "Pre-aggregate the fact table before joining the dimension."
     assert V.paired_strategy_id(s) == V.paired_strategy_id("  " + s.replace(" ", "\n  ") + " ")
-    assert V.paired_strategy_id(s) != V.paired_strategy_id(s.lower())   # caixa CONTA
+    assert V.paired_strategy_id(s) != V.paired_strategy_id(s.lower())   # case COUNTS
     assert len(V.paired_strategy_id(s)) == 12
     assert V.paired_strategy_id(None) is None and V.paired_strategy_id("   ") is None
 
@@ -145,12 +145,12 @@ def test_scale_factor_label(monkeypatch):
     monkeypatch.delenv("PRIMARY_SCALE_LABEL", raising=False)
     assert V.scale_factor_label(False) == "SF20"
     assert V.scale_factor_label(True) == "SF1_fallback"
-    monkeypatch.setenv("PRIMARY_SCALE_LABEL", "full")        # células IMDb/JOB
+    monkeypatch.setenv("PRIMARY_SCALE_LABEL", "full")        # IMDb/JOB cells
     assert V.scale_factor_label(False) == "full"
 
 
 def test_executor_metadata_is_pure():
-    """⭐ Função pura: descreve como o veredito foi obtido, ⛔ não o pode mudar."""
+    """Pure function: describes how the verdict was obtained, it cannot change it."""
     from src.pipeline.nodes.executor import _verification_metadata
     m = _verification_metadata({"strategy": "Decorrelate the subquery."},
                                "SELECT a FROM t ORDER BY a LIMIT 100", sf1_adjudicated=True)
@@ -161,7 +161,7 @@ def test_executor_metadata_is_pure():
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════
-# 4. Ponta a ponta no banco REAL — PostgreSQL e MySQL
+# 4. End to end on the REAL database — PostgreSQL and MySQL
 # ═════════════════════════════════════════════════════════════════════════════════════════
 
 def _env_file_value(key: str) -> str | None:
@@ -181,7 +181,7 @@ def _uri(engine: str) -> str | None:
 
 
 def _query(diverge: bool) -> str:
-    """150 linhas geradas, a 101.ª difere só na 2.ª coluna. ⛔ Sem tabela, sem escrita."""
+    """150 generated rows, row 101 differs only in the 2nd column. No table, no writes."""
     tag = f"CASE WHEN i = {ROW_DIVERGE} THEN 'X' ELSE 'v' END" if diverge else "'v'"
     return (f"WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < {N}) "
             f"SELECT i, {tag} AS tag FROM s")
@@ -199,29 +199,29 @@ def _backend(engine: str):
 def test_row101_end_to_end_on_real_db(engine):
     uri = _uri(engine)
     if not uri:
-        pytest.skip(f"sem URI de {engine}")
+        pytest.skip(f"no URI for {engine}")
     from sqlalchemy import create_engine, text
     try:
         with create_engine(uri).connect() as c:
             c.execute(text("SELECT 1"))
     except Exception as e:
-        pytest.skip(f"{engine} inalcançável: {str(e).splitlines()[0][:90]}")
+        pytest.skip(f"{engine} unreachable: {str(e).splitlines()[0][:90]}")
 
     b = _backend(engine)
     igual, diverge = _query(False), _query(True)
 
-    # ── v1 (`prefix_100`): CEGA para a linha 101 — reproduz a fraqueza que o revisor aponta
+    # ── v1 (`prefix_100`): BLIND to row 101 — reproduces the weakness the reviewer points out
     p_ok, e1 = b.sample_hash(igual, uri=uri, full_result_check=False)
     p_dv, e2 = b.sample_hash(diverge, uri=uri, full_result_check=False)
     assert not e1 and not e2, (e1, e2)
-    assert p_ok == p_dv, "a v1 devia ser cega à linha 101 (é o que o revisor aponta)"
+    assert p_ok == p_dv, "v1 should be blind to row 101 (that is what the reviewer points out)"
 
-    # ── novo (`full_multiset`): VÊ a linha 101 ⇒ S=0
+    # ── new (`full_multiset`): SEES row 101 ⇒ S=0
     f_ok, e3 = b.sample_hash(igual, uri=uri, full_result_check=True)
     f_dv, e4 = b.sample_hash(diverge, uri=uri, full_result_check=True)
     assert not e3 and not e4, (e3, e4)
-    assert f_ok != f_dv, "o gate completo TEM de rejeitar divergência na linha 101"
+    assert f_ok != f_dv, "the complete gate MUST reject divergence at row 101"
 
-    # ── ⛔ e sem falso S≠1: a mesma query duas vezes dá o mesmo digest completo
+    # ── and no false S≠1: the same query twice gives the same complete digest
     f_ok2, _ = b.sample_hash(igual, uri=uri, full_result_check=True)
     assert f_ok == f_ok2

@@ -43,15 +43,15 @@ _STRATEGY_TRIGGERS = ("two_agent_strategy", "cached_strategy", "fixed_strategy")
 
 
 def _strategy_counters(state: dict, trigger: str | None) -> dict:
-    """Contadores do Loop 2 (2-agentes) depois de um passe do architect.
+    """Loop 2 (2-agent) counters after one architect pass.
 
-    ⛔ BUG CORRIGIDO 06/12 (Passo 3B, SQLStorm): a contagem era `+1 if strategy_out is not None and …`.
-       Quando o FIND estourava `ARCHITECT_TIMEOUT_S` (450 s), `strategy_out` ficava None ⇒ a tentativa NÃO
-       contava, mas `corrector_attempts` voltava a 0 ⇒ corretor repara o SQL anterior → no_gain → volta ao
-       architect → estoura outra vez → … SEM LIMITE. A `ss_25074 run1` girou ~11 h (36 reparações, 38
-       chamadas ao qwen) até o servidor ser parado. Agora um passe do FIND conta como 1 das
-       `MAX_STRATEGY_ATTEMPTS` tenha ou não produzido estratégia: estourar o prazo É gastar uma tentativa.
-       ⚠️ A C1/P1 correram com o comportamento antigo (as runs apanhadas terão acabado em timeout de socket).
+    BUG FIXED 06/12 (Step 3B, SQLStorm): the count was `+1 if strategy_out is not None and …`.
+       When the FIND blew past `ARCHITECT_TIMEOUT_S` (450 s), `strategy_out` stayed None ⇒ the attempt did NOT
+       count, but `corrector_attempts` went back to 0 ⇒ the corrector repairs the previous SQL → no_gain → back to the
+       architect → blows up again → … WITHOUT LIMIT. `ss_25074 run1` spun for ~11 h (36 repairs, 38
+       qwen calls) until the server was stopped. Now one FIND pass counts as 1 of the
+       `MAX_STRATEGY_ATTEMPTS` whether or not it produced a strategy: blowing the deadline IS spending an attempt.
+       C1/P1 ran with the old behavior (the affected runs will have ended in a socket timeout).
     """
     novo = trigger in _STRATEGY_TRIGGERS
     return {
@@ -117,17 +117,17 @@ def _discovery_mode() -> bool:
 
 
 def _find_backend() -> str:
-    """Backend do FIND (architect): 'local' (produto — qwen via ollama) | 'cloud' (TETO de FIND — deepseek
-    via API). Espelho do WRITER_BACKEND (que escolhe o WRITE). O modo cloud é o **CEILING**: mede quanto do
-    teto do modelo leve é CAPACIDADE do FIND × sem-oportunidade — roda o FIND no melhor modelo possível,
-    mesmo WRITE, e compara o delta. Quebra o "leve/local" → é medição de teto, NUNCA produção."""
+    """FIND (architect) backend: 'local' (product — qwen via ollama) | 'cloud' (FIND CEILING — deepseek
+    via API). Mirror of WRITER_BACKEND (which picks the WRITE). Cloud mode is the **CEILING**: it measures how much of
+    the light model's ceiling is FIND CAPABILITY × no-opportunity — it runs the FIND on the best possible model,
+    same WRITE, and compares the delta. It breaks "light/local" → it is a ceiling measurement, NEVER production."""
     return os.getenv("FIND_BACKEND", "local").strip().lower()
 
 
 def _find_llm(reasoning: bool | None = None):
-    """O LLM do FIND. Local = get_llm (qwen; reasoning controlável pelo eixo). Cloud = deepseek-reasoner
-    (R1, CoT NATIVO — o teto de FIND que raciocina), reusando o cliente ChatOpenAI/deepseek do coder. No
-    cloud o `reasoning` é inerente ao modelo (não se passa o toggle do ollama). Modelo configurável via
+    """The FIND LLM. Local = get_llm (qwen; reasoning controllable by the axis). Cloud = deepseek-reasoner
+    (R1, NATIVE CoT — the reasoning FIND ceiling), reusing the coder's ChatOpenAI/deepseek client. In the
+    cloud, `reasoning` is inherent to the model (the ollama toggle is not passed). Model configurable via
     CLOUD_FIND_MODEL (default deepseek-reasoner)."""
     if _find_backend() == "cloud":
         from langchain_openai import ChatOpenAI
@@ -141,8 +141,8 @@ def _find_llm(reasoning: bool | None = None):
 
 
 def _schema_block(backend, raw_sql: str, flag: str) -> str:
-    """B (schema-linking no architect): o `relevant_schema_block` (colunas reais + join-keys) SE `flag` estiver
-    on; senão "". Gated separado pra medir B-write × B-find isolados. FAIL-OPEN (erro → "", nunca quebra)."""
+    """B (schema-linking in the architect): the `relevant_schema_block` (real columns + join keys) IF `flag` is
+    on; otherwise "". Gated separately to measure B-write × B-find in isolation. FAIL-OPEN (error → "", never breaks)."""
     if os.getenv(flag, "off").strip().lower() not in ("1", "true", "on", "yes"):
         return ""
     try:
@@ -152,10 +152,10 @@ def _schema_block(backend, raw_sql: str, flag: str) -> str:
 
 
 def _true_failure_feedback() -> bool:
-    """Lever de minimal-reasoning-efficiency (`TRUE_FAILURE_FEEDBACK`, label `+truefb`): na re-estratégia,
-    dizer ao architect a CLASSE REAL do fracasso anterior em vez de colapsar tudo em "could not be written"
-    (bug #18). Ajuda o modelo LEVE a usar melhor as tentativas que tem — sem lhe ensinar técnica alguma.
-    OFF por padrão: liga-lo incondicionalmente tornaria toda run futura incomparável com a matriz já rodada."""
+    """Minimal-reasoning-efficiency lever (`TRUE_FAILURE_FEEDBACK`, label `+truefb`): on re-strategy,
+    tell the architect the REAL CLASS of the previous failure instead of collapsing everything into "could not be written"
+    (bug #18). Helps the LIGHT model make better use of the attempts it has — without teaching it any technique.
+    OFF by default: turning it on unconditionally would make every future run incomparable with the matrix already run."""
     return os.getenv("TRUE_FAILURE_FEEDBACK", "off").strip().lower() in ("1", "true", "on", "yes")
 
 
@@ -211,33 +211,33 @@ def architect(state: PipelineState) -> PipelineState:
     # 2. Plan-Aware Interception — delegate to backend (agnostic)
     backend = get_backend()
     explain = backend.explain(raw_sql)
-    # Eixo de ablação PLAN_HINTS: off = NÃO passa o PLANO de execução ao architect (mede se o advisor é de
-    # fato "plan-driven" ou otimiza IGUAL só pela ESTRUTURA da query). Mantém o SCHEMA (vem do schema_analyst,
-    # é outro nó) → nível (b) "sem-plano-com-schema". Retido → os builders mostram "plan unavailable" e as
-    # table_estimates ficam vazias. Default = on (comportamento atual). Label +noplan.
+    # PLAN_HINTS ablation axis: off = does NOT pass the execution PLAN to the architect (measures whether the advisor is
+    # really "plan-driven" or optimizes the SAME from the query STRUCTURE alone). Keeps the SCHEMA (it comes from schema_analyst,
+    # another node) → level (b) "no-plan-with-schema". Withheld → the builders show "plan unavailable" and the
+    # table_estimates stay empty. Default = on (current behavior). Label +noplan.
     if os.getenv("PLAN_HINTS", "on").strip().lower() in ("0", "false", "off", "no"):
-        # ⚠️ 29/08: a mensagem NÃO vai mais para o prompt — os builders passaram a emitir bloco VAZIO
-        # quando `explain` traz `error`. A string abaixo é só o MARCADOR interno de "plano retido".
-        # Motivo: o texto antigo ia literalmente ao modelo e (a) prometia um schema que, com
-        # SCHEMA_LINKING=off, não estava lá; (b) vazava vocabulário do experimento ("ablation").
+        # 29/08: the message NO LONGER goes into the prompt — the builders now emit an EMPTY block
+        # when `explain` carries `error`. The string below is only the internal MARKER for "plan withheld".
+        # Reason: the old text went literally to the model and (a) promised a schema that, with
+        # SCHEMA_LINKING=off, was not there; (b) leaked experiment vocabulary ("ablation").
         explain = {"error": "plan withheld (PLAN_HINTS=off)"}
-    # Eixo de ablação HW_HINTS: off = NÃO injeta hardware no prompt (mede se o hardware é lever de fato,
-    # já que somos REWRITER — o banco re-otimiza e o plano recebido já embute a config física). Vazio → os
-    # builders pulam o bloco (`if hw_hints:`). Default = on (mantém comportamento atual).
+    # HW_HINTS ablation axis: off = does NOT inject hardware into the prompt (measures whether hardware is really a lever,
+    # since we are a REWRITER — the database re-optimizes and the received plan already embeds the physical config). Empty → the
+    # builders skip the block (`if hw_hints:`). Default = on (keeps current behavior).
     if os.getenv("HW_HINTS", "on").strip().lower() in ("0", "false", "off", "no"):
         hw_hints = {}
     else:
         hw_hints = state.get("hw_override") or _hw_pin() or backend.hardware_hints()
 
-    llm = _find_llm(reasoning=_reasoning_flag())   # FIND_BACKEND: local (qwen, reasoning-controlável) | cloud (CEILING = deepseek-reasoner)
+    llm = _find_llm(reasoning=_reasoning_flag())   # FIND_BACKEND: local (qwen, reasoning-controllable) | cloud (CEILING = deepseek-reasoner)
     schema_context: dict = state.get("schema_context", {})
 
-    # 3a. (HISTÓRICO) Decomposed/detector path — REMOVIDO da live path no pivô 2026-06-19.
-    # O architect roda free-form em TODO run (o `optimized_sql=None` abaixo é hardcoded). DISCOVERY_MODE
-    # NÃO troca mais o caminho do architect — só gateia a escalada pro índice em _route_after_executor
-    # (graph.py). O detector (optimize_decomposed/_reconstruct_*) segue no backend como BASELINE de
-    # "WRITE determinístico" pro doutorado, mas NÃO é chamado aqui (não confundir com _try_decomposed,
-    # que existe mas está morto na live path).
+    # 3a. (HISTORICAL) Decomposed/detector path — REMOVED from the live path in the 2026-06-19 pivot.
+    # The architect runs free-form on EVERY run (the `optimized_sql=None` below is hardcoded). DISCOVERY_MODE
+    # NO LONGER switches the architect's path — it only gates the escalation to the index in _route_after_executor
+    # (graph.py). The detector (optimize_decomposed/_reconstruct_*) remains in the backend as the
+    # "deterministic WRITE" BASELINE for the PhD, but it is NOT called here (not to be confused with _try_decomposed,
+    # which exists but is dead on the live path).
     table_estimates = backend.extract_table_estimates(explain)
     # ADVISOR (pivot 2026-06-19 — MEASUREMENT paper, see novas_direcoes_paper.md §6): the LLM ALWAYS proposes
     # (free-form), reading plan + hardware + metrics; the S=1 gate validates and the DBA reviews. The
@@ -247,7 +247,7 @@ def architect(state: PipelineState) -> PipelineState:
     # as a "deterministic WRITE" BASELINE for study (doctorate), but is no longer called here.
     # APPLY_HEURISTICS still distinguishes unaided (raw capability) vs guided (injected hint-B).
     optimized_sql, new_suggestions = None, []
-    strategy_out = state.get("strategy")   # 2-agentes: a estratégia do architect (None no modo raw)
+    strategy_out = state.get("strategy")   # 2-agent: the architect's strategy (None in raw mode)
     decomposed_prov = {"transform": None, "trigger": "free_form", "suggestions": []}
 
     # Accumulate suggestions across all attempts (deduplicated, order-preserving)
@@ -273,23 +273,23 @@ def architect(state: PipelineState) -> PipelineState:
         # abandon one that was valid-but-not-faster). Only on reflection/retry is attempt_history non-empty.
         from src.pipeline.nodes.corrector import two_agent_mode
         if two_agent_mode():
-            # 2-AGENTES: o architect DECIDE a estratégia (NL-estruturada, SEM SQL); o writer escreve dela.
-            # #12 BYPASS: se existe uma estratégia VALIDADA para ESTA forma (match estrutural), reusa-a e
-            # PULA o reasoning (caminho de eficiência = reasoning-zero). Só no 1º passe — em re-estratégia
-            # (reflection/retry) o cacheado já falhou ou precisamos de algo DIFERENTE, então raciocina do zero.
-            # O writer ainda ESCREVE e o executor RE-VALIDA (S=1 + ganho); o hook do input_router reforça/
-            # rebaixa a entrada por cached_strategy_id. Inerte quando STRATEGY_CACHE=off.
+            # 2-AGENT: the architect DECIDES the strategy (NL-structured, NO SQL); the writer writes from it.
+            # #12 BYPASS: if there is a VALIDATED strategy for THIS shape (structural match), reuse it and
+            # SKIP the reasoning (efficiency path = zero reasoning). Only on the 1st pass — on re-strategy
+            # (reflection/retry) the cached one already failed or we need something DIFFERENT, so reason from scratch.
+            # The writer still WRITES and the executor RE-VALIDATES (S=1 + gain); the input_router hook reinforces/
+            # demotes the entry by cached_strategy_id. Inert when STRATEGY_CACHE=off.
             from src.pipeline.discovery import strategy_cache
-            # R2-D3 / R2-R2 (revisão EDBT 2027, #266) — controlo UNINFORMED / GENERIC-STRATEGY WRITER.
-            # Com `FIXED_STRATEGY` definido, o FIND ⛔ NÃO é chamado: σ passa a ser esse texto fixo, e o
-            # WRITE recebe-o pelo MESMO campo `{strategy}` do mesmo prompt. Mede quanto o escritor acerta
-            # SEM a estratégia do achador. ⭐ Orçamento IDÊNTICO ao Aided-Cloud: o trigger `fixed_strategy`
-            # entra nas MESMAS contagens que `two_agent_strategy` (strategy_attempts + reset do
-            # corrector_attempts, no return abaixo) — senão o controlo teria outro nº de tentativas.
-            # ⚠️ Em re-estratégia (Loop 2) devolve o MESMO σ: o controlo não tem achador para mudar de
-            #    ideia; o escritor continua a receber o histórico das tentativas, como no braço real.
-            # ⛔ Inerte quando a variável está vazia ⇒ toda célula da v1 corre byte-idêntica.
-            # σ POR PEDIDO (braço pareado) tem precedência sobre o global (braço genérico).
+            # R2-D3 / R2-R2 (EDBT 2027 revision, #266) — UNINFORMED / GENERIC-STRATEGY WRITER control.
+            # With `FIXED_STRATEGY` set, the FIND is NOT called: σ becomes that fixed text, and the
+            # WRITE receives it through the SAME `{strategy}` field of the same prompt. Measures how much the writer gets right
+            # WITHOUT the finder's strategy. IDENTICAL budget to Aided-Cloud: the `fixed_strategy` trigger
+            # goes into the SAME counts as `two_agent_strategy` (strategy_attempts + reset of
+            # corrector_attempts, in the return below) — otherwise the control would have a different number of attempts.
+            # On re-strategy (Loop 2) it returns the SAME σ: the control has no finder to change its
+            #    mind; the writer still receives the history of attempts, as in the real arm.
+            # Inert when the variable is empty ⇒ every v1 cell runs byte-identically.
+            # σ PER REQUEST (paired arm) takes precedence over the global one (generic arm).
             _fixed = (state.get("fixed_strategy") or os.getenv("FIXED_STRATEGY", "")).strip()
             _cache_hit = (strategy_cache.lookup(raw_sql, dialect=backend.sqlglot_dialect())
                           if (strategy_cache.enabled() and not reflection_errors and not retry_hint
@@ -297,30 +297,30 @@ def architect(state: PipelineState) -> PipelineState:
                           else None)
             if _fixed:
                 strategy_out = _fixed
-                optimized_sql = None                                                 # o WRITER produz o SQL
+                optimized_sql = None                                                 # the WRITER produces the SQL
                 architect_timed_out = False
                 reasoning_trace = "[fixed strategy — FIND bypassed (uninformed-writer control, R2-D3)]"
                 decomposed_prov = {**decomposed_prov, "trigger": "fixed_strategy", "transform": None}
             elif _cache_hit is not None:
                 strategy_out = _cache_hit["strategy"]
-                optimized_sql = None                                                 # o WRITER produz o SQL
+                optimized_sql = None                                                 # the WRITER produces the SQL
                 architect_timed_out = False
                 cached_strategy_id = _cache_hit["id"]
                 reasoning_trace = f"[cached strategy {_cache_hit['id']} — {_cache_hit['technique']}; reasoning bypassed (#12)]"
                 rules_in_prompt = [f"cache:{_cache_hit['id']}"]                       # PROVENANCE do hit
                 decomposed_prov = {**decomposed_prov, "trigger": "cached_strategy", "transform": None}
             else:
-                # Em re-estratégia, passa a anterior + por que falhou (inescrevível vs no-gain) → propõe DIFERENTE.
-                # BUG #18 (2026-07-19): `reflection_errors` colapsava TUDO em "could not be written" — então
-                # quando a ESTRATÉGIA do architect quebrava a equivalência (S≠1, culpa DELE), ele era informado
-                # de que o CODER não conseguiu escrever. Atribuição invertida: ele concluía "o escritor é ruim"
-                # e trocava de técnica, em vez de saber que a transformação escolhida não preserva o resultado.
-                # O sinal correto SEMPRE existiu (o executor grava "Integrity check failed … (S≠1)" em
-                # reflection_errors) — só era achatado no caminho de volta.
-                # Atrás de toggle: ligar incondicionalmente tornaria TODA run futura incomparável com a matriz
-                # já rodada (PG inteiro + MySQL M1/M2/M3/M3-A foram produzidos com o comportamento antigo).
-                # ⚠️ NÃO é seeding: informa o FATO que o S=1 apurou ("retornou linhas diferentes"), nunca a
-                # correção ("use X em vez de Y") — a regra continua sendo o architect que tem que inferir.
+                # On re-strategy, passes the previous one + why it failed (unwritable vs no-gain) → proposes something DIFFERENT.
+                # BUG #18 (2026-07-19): `reflection_errors` collapsed EVERYTHING into "could not be written" — so
+                # when the architect's STRATEGY broke equivalence (S≠1, ITS fault), it was told
+                # that the CODER could not write it. Inverted attribution: it concluded "the writer is bad"
+                # and switched technique, instead of learning that the chosen transformation does not preserve the result.
+                # The correct signal ALWAYS existed (the executor records "Integrity check failed … (S≠1)" in
+                # reflection_errors) — it was just flattened on the way back.
+                # Behind a toggle: turning it on unconditionally would make EVERY future run incomparable with the matrix
+                # already run (all of PG + MySQL M1/M2/M3/M3-A were produced with the old behavior).
+                # This is NOT seeding: it reports the FACT that S=1 established ("returned different rows"), never the
+                # fix ("use X instead of Y") — the rule is still for the architect to infer.
                 _prev_why = ("could not be written" if reflection_errors
                              else ("no gain — try a different technique" if retry_hint else None))
                 if reflection_errors and _true_failure_feedback():
@@ -331,7 +331,7 @@ def architect(state: PipelineState) -> PipelineState:
                                      "returned is NOT the same as the original's — the transformation you "
                                      "chose does not preserve equivalence on this data. Propose a strategy "
                                      "whose result set is provably identical.")
-                # B-find: schema no prompt de DECISÃO (SCHEMA_LINKING_FIND) → o FIND mira melhor coluna/chave.
+                # B-find: schema in the DECISION prompt (SCHEMA_LINKING_FIND) → the FIND targets column/key better.
                 sprompt = backend.build_strategy_decision_prompt(
                     raw_sql, explain, hw_hints, state.get("strategy"), _prev_why,
                     schema_context=_schema_block(backend, raw_sql, "SCHEMA_LINKING_FIND"))
@@ -340,11 +340,11 @@ def architect(state: PipelineState) -> PipelineState:
                     HumanMessage(content=sprompt),
                 ])
                 reasoning_trace = (f"<think>\n{thinking}\n</think>\n\n" if thinking else "") + content
-                strategy_out = None if architect_timed_out else (content or "").strip()  # a estratégia É o conteúdo (sem extract_query)
-                optimized_sql = None                                                     # o WRITER produz o SQL
+                strategy_out = None if architect_timed_out else (content or "").strip()  # the strategy IS the content (no extract_query)
+                optimized_sql = None                                                     # the WRITER produces the SQL
                 decomposed_prov = {**decomposed_prov, "trigger": "two_agent_strategy", "transform": None}
         else:
-            # B-write: schema no prompt do RAW architect (SCHEMA_LINKING) → não alucina coluna/alias ao escrever.
+            # B-write: schema in the RAW architect's prompt (SCHEMA_LINKING) → does not hallucinate a column/alias while writing.
             prompt = backend.build_fallback_prompt(
                 raw_sql, explain, reflection_errors, hw_hints, retry_hint, attempt_history,
                 schema_context=_schema_block(backend, raw_sql, "SCHEMA_LINKING"))
@@ -379,15 +379,15 @@ def architect(state: PipelineState) -> PipelineState:
         "architect_timed_out": architect_timed_out,  # single-call deadline hit → outcome="timeout" (class-c) in input_router
         "decomposed_provenance": decomposed_prov,   # {transform, trigger, suggestions} — read by Phase 4 provenance
         "from_corrector": False,    # the architect (model) produced this SQL, NOT the corrector — clears any prior flag
-        # 2-AGENTES: a estratégia (None no raw) + contadores. Nova estratégia → reseta writer_attempts (corrector_attempts).
+        # 2-AGENT: the strategy (None in raw) + counters. New strategy → resets writer_attempts (corrector_attempts).
         "strategy": strategy_out,
-        # ⚠️ `fixed_strategy` (R2-D3) conta EXATAMENTE como `two_agent_strategy` — é o que dá ao controlo
-        #    o mesmo orçamento de tentativas que o Aided-Cloud. ⛔ Não remover da lista.
+        # `fixed_strategy` (R2-D3) counts EXACTLY like `two_agent_strategy` — that is what gives the control
+        #    the same attempt budget as Aided-Cloud. Do not remove it from the list.
         **_strategy_counters(state, decomposed_prov.get("trigger")),
-        # #12: id da entrada do cache quando o bypass reusou uma estratégia (o hook do input_router reforça/rebaixa por ele).
+        # #12: id of the cache entry when the bypass reused a strategy (the input_router hook reinforces/demotes by it).
         "cached_strategy_id": cached_strategy_id,
-        # #12: flag STICKY p/ a curva de auto-melhoria — True se QUALQUER passe usou o cache (não reseta na re-estratégia).
-        # Separado de cached_strategy_id (por-passe, p/ atribuição do reforço): mede "pulou reasoning ao menos 1×".
+        # #12: STICKY flag for the self-improvement curve — True if ANY pass used the cache (does not reset on re-strategy).
+        # Separate from cached_strategy_id (per pass, for reinforcement attribution): measures "skipped reasoning at least 1×".
         "used_strategy_cache": bool(cached_strategy_id) or state.get("used_strategy_cache", False),
         "status": "optimized",
     }

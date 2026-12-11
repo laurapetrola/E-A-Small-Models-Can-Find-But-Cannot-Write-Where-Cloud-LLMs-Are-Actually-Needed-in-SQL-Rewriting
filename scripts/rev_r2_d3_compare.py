@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""R2-D3 / R2-R2 (revisão EDBT 2027, #266) — consolidação: Braço A (σ genérico) × Braço B (σ real da C1)
-× C1 original (agosto, referência de deriva).
+"""R2-D3 / R2-R2 (EDBT 2027 revision, #266) — consolidation: Arm A (generic σ) × Arm B (real σ from C1)
+× original C1 (August, drift reference).
 
-⭐ CRITÉRIOS FIXADOS ANTES DE VER OS RESULTADOS (escrito enquanto o lote corria, 04/12):
-  - run REAL = qualquer registo ⛔ EXCETO timeout de socket do cliente (`outcome=timeout` sem writer
-    e sem σ). É a regra da v1; esses registos são contados à parte, nunca no denominador.
-  - n = 3 por query em TODOS os braços. A C1 tem n=5 ⇒ trunca-se às 3 PRIMEIRAS runs reais por ordem
-    cronológica — as MESMAS 63 que alimentaram o Braço B (manifesto `arm_b_pairing_c1.json`).
-  - cobertura (k/21)   = queries com ≥1 `rewrite_correct` nas suas 3 runs.
-  - aceitação (m/63)   = runs com `rewrite_correct`.
-  - mech_f             = runs com `mechanics_failed`.
-  - S=1 (equivalência) = runs que PASSARAM o gate: `rewrite_correct` + `no_gain`
-                         (`no_gain` = S=1 sem ganho acima do limiar proporcional).
-  - speedup            = mediana + IQR só sobre ganho MEDIDO; ⛔ limites inferiores (`original_floor_ms`)
-                         contados à parte, NUNCA misturados (lição do "89%" que não existia).
-  - pareamento         = no Braço B, o `paired_strategy_id` do trace tem de bater com o `sigma_id` do
-                         manifesto. Lido do DISCO (a resposta HTTP já descartou campos uma vez).
+CRITERIA FIXED BEFORE SEEING THE RESULTS (written while the batch was running, 04/12):
+  - REAL run = any record EXCEPT a client socket timeout (`outcome=timeout` with no writer
+    and no σ). This is the v1 rule; those records are counted separately, never in the denominator.
+  - n = 3 per query in ALL arms. C1 has n=5 ⇒ truncated to the FIRST 3 real runs in chronological
+    order — the SAME 63 that fed Arm B (manifest `arm_b_pairing_c1.json`).
+  - coverage (k/21)    = queries with ≥1 `rewrite_correct` in their 3 runs.
+  - acceptance (m/63)  = runs with `rewrite_correct`.
+  - mech_f             = runs with `mechanics_failed`.
+  - S=1 (equivalence)  = runs that PASSED the gate: `rewrite_correct` + `no_gain`
+                         (`no_gain` = S=1 with no gain above the proportional threshold).
+  - speedup            = median + IQR over MEASURED gain only; lower bounds (`original_floor_ms`)
+                         counted separately, NEVER mixed (lesson of the "89%" that did not exist).
+  - pairing            = in Arm B, the trace's `paired_strategy_id` must match the manifest's
+                         `sigma_id`. Read from DISK (the HTTP response has already dropped fields once).
 """
 from __future__ import annotations
 
@@ -88,11 +88,11 @@ def main() -> None:
     A_per, A_sock = load("suggestions_rev_r2_uninformed_flash")
     B_per, B_sock = load("suggestions_rev_r2_paired_c1_flash")
     C_per, C_sock = load("suggestions_p1cloud_qwen_flash", only_files=C1_FILES)
-    R = [resumo("A · σ genérico (dez)", A_per, A_sock),
-         resumo("B · σ da C1, reexecutado (dez)", B_per, B_sock),
-         resumo("C1 original (ago) · mesmas 63", C_per, C_sock)]
+    R = [resumo("A · generic σ (Dec)", A_per, A_sock),
+         resumo("B · σ from C1, re-run (Dec)", B_per, B_sock),
+         resumo("original C1 (Aug) · same 63", C_per, C_sock)]
 
-    print("| braço | runs | cobertura | aceitação | S=1 | sem_d | mech_f | speedup mediana [IQR] (n medido · n LB) | socket TO |")
+    print("| arm | runs | coverage | acceptance | S=1 | sem_d | mech_f | speedup median [IQR] (n measured · n LB) | socket TO |")
     print("|---|---|---|---|---|---|---|---|---|")
     for x in R:
         iqr = f"[{x['iqr'][0]}–{x['iqr'][1]}]" if x["iqr"] else "—"
@@ -101,18 +101,18 @@ def main() -> None:
               f"({x['n_med']} · {x['n_lb']}) | {x['socket_timeouts']} |")
     for x in R:
         if x["outros"]:
-            print(f"  outros desfechos em {x['braço']}: {x['outros']}")
+            print(f"  other outcomes in {x['braço']}: {x['outros']}")
 
     A, B, C = (set(x["land_queries"]) for x in R)
     srt = lambda s: sorted(s, key=lambda q: int(q[1:]) if q[1:].isdigit() else 999)
-    print("\n── interseção por query (cobertura) ──")
-    print(f"  A ∩ B (ambos)        : {len(A & B):2d}  {srt(A & B)}")
-    print(f"  só B (σ real ajuda)  : {len(B - A):2d}  {srt(B - A)}")
-    print(f"  só A (genérico basta): {len(A - B):2d}  {srt(A - B)}")
-    print(f"  nenhum               : {21 - len(A | B):2d}  {srt(set(MAN_Q) - (A | B))}")
-    print(f"\n── deriva da API: B (dez) × C1 (ago), MESMO σ ──  só B: {srt(B - C)} · só C1: {srt(C - B)}")
+    print("\n── per-query intersection (coverage) ──")
+    print(f"  A ∩ B (both)         : {len(A & B):2d}  {srt(A & B)}")
+    print(f"  B only (real σ helps): {len(B - A):2d}  {srt(B - A)}")
+    print(f"  A only (generic does): {len(A - B):2d}  {srt(A - B)}")
+    print(f"  neither              : {21 - len(A | B):2d}  {srt(set(MAN_Q) - (A | B))}")
+    print(f"\n── API drift: B (Dec) × C1 (Aug), SAME σ ──  B only: {srt(B - C)} · C1 only: {srt(C - B)}")
 
-    # pareamento verificado no DISCO
+    # pairing verified on DISK
     bate = tot = 0; falhas = []
     for h, v in B_per.items():
         pares_q = [p for p in MAN["pairs"] if p["query_hash"] == h]
@@ -124,13 +124,13 @@ def main() -> None:
                 bate += 1
             else:
                 falhas.append((p["query"], p["k"], p["sigma_id"], r.get("paired_strategy_id")))
-    print(f"\n── pareamento σ manifesto→trace (DISCO): {bate}/{tot} batem" + (f" · ⛔ {falhas[:4]}" if falhas else ""))
+    print(f"\n── σ pairing manifest→trace (DISK): {bate}/{tot} match" + (f" · {falhas[:4]}" if falhas else ""))
 
-    # ── ESTRATIFICAÇÃO pela vantagem do σ_final — 3 ESTRATOS (emenda 04/12 19:08, ANTES dos resultados) ──
-    # A versão anterior comparava 23 × 38, e os 38 misturavam 6 aceites com 32 não-aceites da C1: não
-    # isolava a vantagem. A vantagem só existe onde o σ_final SOBREVIVEU ao feedback E foi aceite (G2).
-    #   G1 = aceite na tentativa 1 (σ_final = σ₁, sem vantagem) · G2 = aceite na 2–3 (única vantagem
-    #   possível) · G3 = não-aceite na C1 (o 3.º σ falhado) · nulos à parte.
+    # ── STRATIFICATION by the advantage of σ_final — 3 STRATA (amendment 04/12 19:08, BEFORE the results) ──
+    # The previous version compared 23 × 38, and the 38 mixed 6 accepted with 32 not accepted in C1: it did not
+    # isolate the advantage. The advantage only exists where σ_final SURVIVED the feedback AND was accepted (G2).
+    #   G1 = accepted on attempt 1 (σ_final = σ₁, no advantage) · G2 = accepted on 2–3 (the only possible
+    #   advantage) · G3 = not accepted in C1 (the 3rd failed σ) · nulls separately.
     def estrato(p):
         if p["sigma_null"]:
             return "nulo"
@@ -143,21 +143,21 @@ def main() -> None:
             e = estr[estrato(p)]
             e[1] += 1
             e[0] += r.get("outcome") == "rewrite_correct"
-    print("── Braço B por estrato (a vantagem do σ_final só é possível em G2):")
+    print("── Arm B per stratum (the σ_final advantage is only possible in G2):")
     for k, (a, n) in estr.items():
-        print(f"   {k:15s} aceitação {a}/{n}" + (f" = {100*a/n:.0f}%" if n else ""))
+        print(f"   {k:15s} acceptance {a}/{n}" + (f" = {100*a/n:.0f}%" if n else ""))
     tot_land = sum(a for a, _ in estr.values()); tot = sum(n for _, n in estr.values())
     g2_land = estr["G2 aceite@2-3"][0]
     if tot:
-        print(f"   ⭐ impacto MÁXIMO da vantagem: aceitação global {tot_land}/{tot} = {100*tot_land/tot:.0f}% · "
-              f"pior caso (os {g2_land} lands de G2 contados como não-aceites) "
+        print(f"   MAXIMUM impact of the advantage: overall acceptance {tot_land}/{tot} = {100*tot_land/tot:.0f}% · "
+              f"worst case (the {g2_land} G2 lands counted as not accepted) "
               f"{tot_land-g2_land}/{tot} = {100*(tot_land-g2_land)/tot:.0f}%")
 
     vm = Counter(r.get("verification_mode") for per in (A_per, B_per) for v in per.values() for r in v)
     sf = Counter(r.get("scale_factor") for per in (A_per, B_per) for v in per.values() for r in v)
-    print(f"── metadados: verification_mode={dict(vm)} · scale_factor={dict(sf)}")
+    print(f"── metadata: verification_mode={dict(vm)} · scale_factor={dict(sf)}")
     for x in R[:2]:
-        print(f"── tokens {x['braço']}: in {x['tok_in']:,} · out {x['tok_out']:,} · chamadas {x['calls']}")
+        print(f"── tokens {x['braço']}: in {x['tok_in']:,} · out {x['tok_out']:,} · calls {x['calls']}")
 
 
 MAN_Q = {p["query"] for p in MAN["pairs"]}

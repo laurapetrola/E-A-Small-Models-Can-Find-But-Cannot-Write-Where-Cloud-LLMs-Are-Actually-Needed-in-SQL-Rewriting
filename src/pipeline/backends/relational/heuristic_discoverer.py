@@ -131,7 +131,7 @@ def discover_clusters(min_frequency: int = MIN_FREQUENCY) -> list[dict]:
             if records[i].get("outcome") == "rewrite_correct" and records[i].get("optimized_sql")
         ][:3]
 
-        # Per-run reach records (every member, landed or not) — the teachable gate (degrau 1, hint-B)
+        # Per-run reach records (every member, landed or not) — the teachable gate (rung 1, hint-B)
         # uses these to verify a reach is GENUINE (SQL parses + real restructure), so a weak model's
         # HALLUCINATED label on broken SQL is not counted as "another model reached it". See
         # promotion.evaluate_teachable. Distinct from sql_examples (LANDED before→after for the teacher).
@@ -183,7 +183,7 @@ def discover_clusters(min_frequency: int = MIN_FREQUENCY) -> list[dict]:
 def generate_teaching_hint(cluster: dict, model_family: str | None = None) -> str | None:
     """The TEACHER (e.g. qwen — the model that LANDED the technique) writes a SHORT, GENERIC instruction
     (hint-B) teaching another model WHEN a technique applies and WHAT to do, from the before→after worked
-    examples. For the GUIDED arm (degrau 1): does a strong model's hint make a WEAKER model land the
+    examples. For the GUIDED arm (rung 1): does a strong model's hint make a WEAKER model land the
     technique in free-form (the model self-corrects the SQL via the deterministic reflection hints — there
     is NO separate coder agent anymore)? Injected via learned_rules.add_rule. OFFLINE / DISCOVERY only —
     never the served path (production = the LLM advisor itself; the hint is purely the guided-arm

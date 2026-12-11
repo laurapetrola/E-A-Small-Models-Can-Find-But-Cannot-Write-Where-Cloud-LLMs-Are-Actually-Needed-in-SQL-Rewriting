@@ -124,12 +124,12 @@ _MX_ERR=""
 [ "$_MX_CODER" = "$WRITER" ] || _MX_ERR="$_MX_ERR writer($_MX_CODER≠$WRITER)"
 [ "$_MX_STORE" = "$STORE"  ] || _MX_ERR="$_MX_ERR store($_MX_STORE≠$STORE)"
 if [ -n "$_MX_ERR" ]; then
-  log "###### ⛔ WRONG MATRIX —$_MX_ERR ######"
-  log "⛔ ABORTING BEFORE SPENDING. .env does not describe the requested cell — likely another"
+  log "###### WRONG MATRIX —$_MX_ERR ######"
+  log "ABORTING BEFORE SPENDING. .env does not describe the requested cell — likely another"
   log "   chain wrote over it. Bring down ALL of the cloud and relaunch a SINGLE chain."
   exit 5
 fi
-log "✅ matrix confirmed — safe to spend"
+log "matrix confirmed — safe to spend"
 
 DIRS="$QDIRS"
 if [ "$(ls "${STORE}"/*.json 2>/dev/null | wc -l)" -eq 0 ]; then
@@ -138,7 +138,7 @@ if [ "$(ls "${STORE}"/*.json 2>/dev/null | wc -l)" -eq 0 ]; then
   $PY scripts/run_matrix.py --runs 1 --resume --dirs $DIRS --only $_CQ >>"$LOG" 2>&1
 fi
 _CANARY_IDX="--index executed"
-[ "$ENGINE" = mysql ] && _CANARY_IDX="" && log "⚠️ MySQL: canary does NOT require a measured index (see header) — this cell's index is EXCLUDED from index claims"
+[ "$ENGINE" = mysql ] && _CANARY_IDX="" && log "MySQL: canary does NOT require a measured index (see header) — this cell's index is EXCLUDED from index claims"
 
 _cout=$($PY scripts/canary_check.py "$(basename "$STORE" | sed 's/^suggestions_//')" \
       --writer "cloud:${WRITER}" --rules off --plan off $_CANARY_IDX 2>&1); _crc=$?
@@ -151,11 +151,11 @@ log "canary passed"
 $PY scripts/run_matrix.py --runs "$RUNS" --resume --dirs $DIRS $ONLY_ARG >>"$LOG" 2>&1
 _RC=$?
 if [ "$_RC" -ne 0 ]; then
-  log "⛔ THE CELL DID NOT COMPLETE (rc=$_RC). The chain must NOT treat it as done."
+  log "THE CELL DID NOT COMPLETE (rc=$_RC). The chain must NOT treat it as done."
   exit "$_RC"
 fi
 if ! grep -q "== done:" "$LOG"; then
-  log "###### ⛔ P1 CLOUD ${FIND}/${WRITER} INTERRUPTED — no '== done:'. NOT completed ######"
+  log "###### P1 CLOUD ${FIND}/${WRITER} INTERRUPTED — no '== done:'. NOT completed ######"
   exit 4
 fi
 log "###### P1 CLOUD ${FIND}/${WRITER} DONE (exit $_RC) ######"

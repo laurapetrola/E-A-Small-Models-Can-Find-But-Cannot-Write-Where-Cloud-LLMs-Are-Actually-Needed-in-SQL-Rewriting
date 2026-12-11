@@ -162,10 +162,10 @@ _MX_ERR=""
 [ "$_MX_FAM"   = "$FAMILY_ENV" ] || _MX_ERR="$_MX_ERR family($_MX_FAM≠$FAMILY_ENV)"
 [ "$_MX_STORE" = "$STORE"      ] || _MX_ERR="$_MX_ERR store($_MX_STORE≠$STORE)"
 if [ -n "$_MX_ERR" ]; then
-  log "###### ⛔ WRONG MATRIX —$_MX_ERR · ABORTING BEFORE OCCUPYING THE WINDOW ######"
+  log "###### WRONG MATRIX —$_MX_ERR · ABORTING BEFORE OCCUPYING THE WINDOW ######"
   exit 5
 fi
-log "✅ matrix confirmed"
+log "matrix confirmed"
 if [ "$(ls "${STORE}"/*.json 2>/dev/null | wc -l)" -eq 0 ]; then
   log "canary: one run first to validate the configuration..."
   $PY scripts/run_matrix.py --runs 1 --resume --dirs $QDIRS >>"$LOG" 2>&1
@@ -189,16 +189,16 @@ ONLY_ARG=""
 $PY scripts/run_matrix.py --runs "$RUNS" --resume --dirs $QDIRS $ONLY_ARG >>"$LOG" 2>&1
 _RC=$?
 if grep -qE "== done: 0 ok, [1-9][0-9]* failed" "$LOG"; then
-  log "###### ⛔ P1 ${FAMILY} LOCAL FAILED — 0 runs OK. Do NOT treat as complete ######"
+  log "###### P1 ${FAMILY} LOCAL FAILED — 0 runs OK. Do NOT treat as complete ######"
   grep -m1 "== done:" "$LOG" | tee -a "$LOG"
   exit 3
 fi
 if ! grep -q "== done:" "$LOG"; then
-  log "###### ⛔ P1 ${FAMILY} LOCAL INTERRUPTED — no '== done:' line (rc=$_RC). Not complete ######"
+  log "###### P1 ${FAMILY} LOCAL INTERRUPTED — no '== done:' line (rc=$_RC). Not complete ######"
   exit 4
 fi
 if [ "$_RC" -ne 0 ]; then
-  log "###### ⛔ P1 ${FAMILY} LOCAL rc=$_RC — do NOT treat as complete ######"
+  log "###### P1 ${FAMILY} LOCAL rc=$_RC — do NOT treat as complete ######"
   exit "$_RC"
 fi
 log "###### P1 ${FAMILY} LOCAL DONE (exit $_RC) ######"

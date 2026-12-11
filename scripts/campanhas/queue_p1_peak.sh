@@ -17,23 +17,23 @@ run_item(){
   local try=1 rc pausas=0
   while [ "$try" -le 3 ]; do
     log "$desc (attempt $try/3)"
-    "$@" && { log "  ✅ ok"; return 0; }
+    "$@" && { log "  ok"; return 0; }
     rc=$?
     if [ "$rc" -eq 4 ] || [ "$rc" -eq 143 ]; then
       pausas=$((pausas+1))
       if [ "$pausas" -gt 20 ]; then
-        log "  ⛔ INTERRUPTED 20 times without finishing — something is wrong beyond window alternation. Giving up."
+        log "  INTERRUPTED 20 times without finishing — something is wrong beyond window alternation. Giving up."
         return 1
       fi
       log "  ⏸️ INTERRUPTED (rc=$rc) — not a failure; attempt $try NOT consumed (pause $pausas/20)"
       sleep 60
       continue
     fi
-    log "  ⚠️ item exited with an error (rc=$rc) — waiting 5 min and retrying"
+    log "  item exited with an error (rc=$rc) — waiting 5 min and retrying"
     try=$((try+1))
     sleep 300
   done
-  log "  ⛔ giving up after 3 attempts: $desc"
+  log "  giving up after 3 attempts: $desc"
   return 1
 }
 
@@ -108,7 +108,7 @@ step llama_mysql_raw "M3 · LLAMA raw MySQL \`noplan\` — 2nd model of the engi
 step mistral_norules "L6 · contour 3rd point (a): mistral WITHOUT rules, n=3 to n=5" \
      bash "$P" bash "$L" mistral 5 off
 if [ ! -s rulesets/discovered_v2.json ]; then
-  log "  ⛔ SKIPPING «L7 mistral WITH rules» — rulesets/discovered_v2.json does not exist."
+  log "  SKIPPING «L7 mistral WITH rules» — rulesets/discovered_v2.json does not exist."
   log "     The cell would measure with the wrong ruleset. Extract the rules first (GPU alone)."
 else
 step mistral_rules "L7 · contour 3rd point (b): mistral WITH rules, n=5" \
@@ -128,4 +128,4 @@ step probe_position_bias "L1b · POSITIONAL BIAS probe (inverted schema)" \
 
 step qwen_aided_local_L4 "L4 · qwen aided-local WITHOUT schema (21x5) — the missing side of the schema axis" \
      bash "$P" bash "$L" qwen 5 off qwen2.5-coder:7b
-log "⭐ P1-0 COMPLETE — check which local writer wins BEFORE running the aided-local rungs"
+log "P1-0 COMPLETE — check which local writer wins BEFORE running the aided-local rungs"

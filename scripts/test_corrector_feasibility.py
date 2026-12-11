@@ -42,9 +42,9 @@ def _err_kind(msg: str) -> str:
     if any(k in m for k in ("1054", "unknown column", "does not exist", "undefined")):
         return "SCOPE/column (NOT-dialect)"
     if any(k in m for k in ("1235", "not supported", "full outer join", "no support")):
-        return "⚠️ DIALECT (feature) → PG-ism → specialize coder"
+        return "DIALECT (feature) → PG-ism → specialize coder"
     if any(k in m for k in ("1064", "syntax error", "near '")):
-        return "⚠️ DIALECT? (syntax) → may be PG-ism"
+        return "DIALECT? (syntax) → may be PG-ism"
     if any(k in m for k in ("1146", "table") ) and "exist" in m:
         return "table does not exist"
     return "other"
@@ -104,13 +104,13 @@ def main() -> None:
     backend = get_backend()
     env_engine = get_db_type()
     if args.engine != env_engine:
-        sys.exit(f"❌ --engine {args.engine} but .env points DB_TYPE={env_engine}. "
+        sys.exit(f"--engine {args.engine} but .env points DB_TYPE={env_engine}. "
                  f"The {args.engine} records would be verified against the {env_engine} DB (wrong). "
                  f"Switch .env to {args.engine} (DB_URI + VERIFY_DB_URI) before running.")
     _which = _writer_which()
     coder = _coder_llm(_which)
     print(f"coder = {writer_label(_which)} "
-          f"(LOCAL={'yes' if _which == 'local' else '⚠️ CLOUD!'}) | engine={args.engine}\n")
+          f"(LOCAL={'yes' if _which == 'local' else 'CLOUD!'}) | engine={args.engine}\n")
 
     seen, cases = set(), []
     for f in sorted(glob.glob(os.path.join(os.getenv("SUGGESTION_STORE_DIR", ".cache/suggestions"), "*.json")), reverse=True):
@@ -250,7 +250,7 @@ def main() -> None:
                     cls, detail = "b_revert", f"coder error: {e}"; break
                 if not cand or _norm(cand) in (_norm(broken), _norm(raw)) or (history and _norm(cand) == _norm(history[-1])):
                     cls, detail = "b_revert", f"no-op/revert (iter {k})"
-                    if k == 1: print("   ❌ no-op/revert (coder could not repair it)")
+                    if k == 1: print("   no-op/revert (coder could not repair it)")
                     break
                 if args.generate:
                     import difflib as _dl
@@ -306,7 +306,7 @@ def main() -> None:
                     rh_full, rerr_full = backend.sample_hash(repaired)
                     if rh_full and not rerr_full:
                         cls, detail = "a", f"orig times out on full; repair COMPLETES on full (equiv {verified_on}) → gain≥floor"
-                        print("   → ✅ b→a (repair runs on full where the original times out)")
+                        print("   → b→a (repair runs on full where the original times out)")
                     else:
                         cls, detail = "cand", f"equiv on {verified_on}; orig AND repair time out on full ({_err_kind(rerr_full)})"
                         print(f"   → ⏱ b→a CANDIDATE (engine: repair equals on SF1 but times out on full [{_err_kind(rerr_full)}])")
@@ -317,19 +317,19 @@ def main() -> None:
                     except Exception as e:
                         om = rm = None; cls, detail = "nogain", f"measurement error: {e}"
                     if cls == "nogain": print(f"   → gain: {detail}")
-                    elif om is None: cls, detail = "a", "orig timeout on ANALYZE → gain≥floor"; print("   → ✅ b→a")
+                    elif om is None: cls, detail = "a", "orig timeout on ANALYZE → gain≥floor"; print("   → b→a")
                     elif rm is None: cls, detail = "b_unverif", "repaired version timed out"; print("   → b→b (repaired timeout)")
                     else:
                         gain = (om - rm) / om * 100 if om else 0.0
                         detail = f"{om:.0f}ms→{rm:.0f}ms ({gain:+.1f}%)"; print(f"   gain: {detail}")
                         land = float(os.getenv("GAIN_LAND_PCT", "5"))
-                        if gain > land: cls = "a"; print(f"   → ✅ b→a (LANDED, {gain:+.1f}% > {land:.0f}%)")
-                        elif gain < -land: cls = "reg"; print(f"   → ⚠️ b→reg ({gain:+.1f}% < -{land:.0f}%) — technique counterproductive on this plan (FIND-quality)")
+                        if gain > land: cls = "a"; print(f"   → b→a (LANDED, {gain:+.1f}% > {land:.0f}%)")
+                        elif gain < -land: cls = "reg"; print(f"   → b→reg ({gain:+.1f}% < -{land:.0f}%) — technique counterproductive on this plan (FIND-quality)")
                         else: cls = "d"; print(f"   → b→d (no-op, {gain:+.1f}% within ±{land:.0f}% = noise)")
             else:
                 tip = {"b_nonequiv": "persistent S≠1 → ADJUDICATE",
                        "b_exec": "execution error (scope/mechanics) — coder could not write a valid rewrite",
-                       "b_dialeto": "⚠️ DIALECT/PG-ism → specialize coder per backend",
+                       "b_dialeto": "DIALECT/PG-ism → specialize coder per backend",
                        "b_revert": "coder reverted/no-op — could not repair it"}.get(cls, "")
                 if cls == "b_nonequiv":
                     prior = _technique_prior(suggs)
@@ -354,19 +354,19 @@ def main() -> None:
     pct = lambda x, d: f"{100*x/d:.0f}%" if d else "—"
     verdict = [
         f"VERDICT — FIND or WRITE? ({args.model} / {args.engine}, {n} botches from {nq} queries)",
-        f"  ✅ FIND VALID (S=1 + gain > {land:.0f}% = landed) : {find_valido}/{n} ({pct(find_valido,n)})   → real FIND, bottleneck was WRITE",
+        f"  FIND VALID (S=1 + gain > {land:.0f}% = landed) : {find_valido}/{n} ({pct(find_valido,n)})   → real FIND, bottleneck was WRITE",
         f"  ∅  FIND NULL/BAD (S=1, |gain| ≤ {land:.0f}% or worse) : {find_nulo}/{n}   → WRITE-fixable but FIND cosmetic/noise (d/reg)",
         f"  ⏳ WRITE-fixable, FIND PENDING (no gain) : {write_fix_pend}/{n}   → reached S=1; gain measurement MISSING to separate a from d (stage 2)",
         f"  🔧 WRITE-hard (coder did not write a valid rewrite) : {write_duro}/{n} ({pct(write_duro,n)})   [exec {buckets['b_exec']} · revert {buckets['b_revert']} · dialect {buckets['b_dialeto']} · S≠1-equiv-guaranteed {buckets['b_wnoneq']}]",
-        f"  ❌ FIND INVALID (no equivalent) ........ : {find_invalido}/{n}   [b_nonequiv conditional, prior]",
+        f"  FIND INVALID (no equivalent) ........ : {find_invalido}/{n}   [b_nonequiv conditional, prior]",
         f"  ·  unverifiable (orig timeout) ........... : {inverif}/{n}",
         f"  ➜ FIND is rarely the bottleneck: only {find_invalido}/{answerable} invalid. The rest is WRITE — but {write_fix_pend} are PENDING gain measurement (stage 2) to separate a (WRITE) from d (FIND∅).",
     ]
     summary = [
         f"DETAIL ({n} distinct botches, from {nq} queries) — repair with REFLECTION (≤{max_iters} coder attempts):",
-        f"  ✅ b→a    (S=1 + gain > {land:.0f}% = LANDED)   : {buckets['a']}/{n}  ← real FIND (bottleneck = WRITE)",
+        f"  b→a    (S=1 + gain > {land:.0f}% = LANDED)   : {buckets['a']}/{n}  ← real FIND (bottleneck = WRITE)",
         f"  ∅  b→d    (S=1, |gain| ≤ {land:.0f}% = no-op)   : {buckets['d']}/{n}  ← cosmetic FIND / within noise",
-        f"  ⚠️ b→reg  (S=1, regresses < -{land:.0f}%)          : {buckets['reg']}/{n}",
+        f"  b→reg  (S=1, regresses < -{land:.0f}%)          : {buckets['reg']}/{n}",
         f"  ⏳ S=1 reached, gain NOT measured        : {buckets['cand']+buckets['nogain']}/{n}  ← PENDING (cand {buckets['cand']} + nogain {buckets['nogain']})",
         f"  🚨 b→b    (not rescued)                  : {bt}/{n}, by TYPE:",
         f"        · FIND-invalid (conditional prior): {buckets['b_find']}",
@@ -400,9 +400,9 @@ def main() -> None:
               "> b→{a,d,reg,b}: does the local coder fix the WRITE of the class-b records? (preserves-strategy + S=1 + gain). b→b by subtype.",
               "", "## " + verdict[0], ""] + [v.strip() for v in verdict[1:]] + [
               "", "## By botch", "", "| query | orig outcome | post-repair | detail |", "|---|---|---|---|"]
-        _lab = {"a": "✅ b→a (landed)", "d": "∅ b→d (no-op)", "reg": "⚠️ b→reg (regresses a lot)", "reg_marg": "? b→reg marginal",
+        _lab = {"a": "b→a (landed)", "d": "∅ b→d (no-op)", "reg": "b→reg (regresses a lot)", "reg_marg": "? b→reg marginal",
                 "nogain": "⏳ S=1, gain pending", "cand": "⏳ S=1 (SF1), gain pending (full times out)",
-                "b_find": "❌ b→b FIND-invalid (conditional)", "b_wnoneq": "🔧 b→b WRITE-hard (S≠1, guaranteed equiv)",
+                "b_find": "b→b FIND-invalid (conditional)", "b_wnoneq": "🔧 b→b WRITE-hard (S≠1, guaranteed equiv)",
                 "b_exec": "🔧 b→b WRITE-hard (exec/scope error)", "b_dialeto": "🔧 b→b WRITE-hard (DIALECT/PG-ism)",
                 "b_revert": "🔧 b→b WRITE-hard (revert/no-op)", "b_unverif": "· b→b unverifiable"}
         for qn, outcome, cls, detail in rows:

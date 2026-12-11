@@ -20,7 +20,7 @@ fi
 log "   C3 finished — checking the corpus"
 .venv/bin/python scripts/cell_status.py control_monolithic_flash_p1 2>&1 | head -4 | tee -a "$LOG"
 
-log "2. ⭐ CP1 — chat vs flash probe: 5 IMDb/PG queries, changes ONLY the writer"
+log "2. CP1 — chat vs flash probe: 5 IMDb/PG queries, changes ONLY the writer"
 BENCH=imdb ONLY="32a 7b 10a 1a 17f" bash "$O" bash "$P" qwen deepseek-v4-flash 3
 log "   CP1 exit=$?"
 

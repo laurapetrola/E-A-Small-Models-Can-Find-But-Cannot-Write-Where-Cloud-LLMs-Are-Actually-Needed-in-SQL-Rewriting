@@ -18,7 +18,7 @@ _saldo(){
 _check_saldo(){
   local s; s=$(_saldo); log "   balance: US\$ ${s:-?}"
   if [ -n "${s:-}" ] && [ "$(echo "$s < 1.00" | bc -l 2>/dev/null)" = "1" ]; then
-    log "⛔ BALANCE BELOW US\$ 1.00 — stopping BEFORE spending. Top up and relaunch."
+    log "BALANCE BELOW US\$ 1.00 — stopping BEFORE spending. Top up and relaunch."
     exit 9
   fi
 }
@@ -37,14 +37,14 @@ while _ocupada; do sleep 300; done
 log "machine free — taking over"
 
 _S=$(_saldo); _check_saldo
-log "1/3 ⭐ C4 · TPC-DS · MySQL — aided-cloud, 16 queries x3 (HEADLINE · MySQL ladder)"
+log "1/3 C4 · TPC-DS · MySQL — aided-cloud, 16 queries x3 (HEADLINE · MySQL ladder)"
 log "   balance BEFORE: US\$ ${_S:-?}"
 ONLY="q1 q3 q5 q7 q9 q11 q18 q25 q27 q30 q38 q63 q67 q69 q85 q96" \
   bash "$O" bash "$P" qwen deepseek-v4-flash 3 mysql
 log "   C4 exit=$?  · balance AFTER: US\$ $(_saldo)"
 
 _check_saldo
-log "2/4 ⭐ I-MY · IMDb · MySQL — aided-cloud (4th QUADRANT · only MySQL cell that measures index)"
+log "2/4 I-MY · IMDb · MySQL — aided-cloud (4th QUADRANT · only MySQL cell that measures index)"
 BENCH=imdb bash "$O" bash "$P" qwen deepseek-v4-flash 3 mysql
 log "   I-MY exit=$?  · balance AFTER: US\$ $(_saldo)"
 

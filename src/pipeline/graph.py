@@ -12,16 +12,16 @@ from src.pipeline.nodes.corrector import corrector, corrector_enabled, two_agent
 import os
 
 MAX_RETRY_ATTEMPTS = 2  # quality-based retries when improvement is weak
-# CORRECTOR RE-WIRED 2026-06-28 (arm "2 agentes" / B): opt-in via CORRECTOR_ENABLED. When ON, a MECHANICAL
+# CORRECTOR RE-WIRED 2026-06-28 (arm "2 agents" / B): opt-in via CORRECTOR_ENABLED. When ON, a MECHANICAL
 # botch (alias/scope/clause-order) routes to the coder (WRITE-agent) which REPAIRS preserving the strategy,
 # then back to executor. OFF (default) = unaided (mechanical_write_hint reflection only) — the baseline is
 # untouched. Coder is LOCAL (qwen2.5-coder:7b) or cloud (deepseek, oracle/ceiling) via the .env toggle.
-MAX_CORRECTOR_ATTEMPTS = int(os.getenv("MAX_CORRECTOR_ATTEMPTS", "2"))   # tentativas do WRITER por estratégia
-MAX_STRATEGY_ATTEMPTS = int(os.getenv("MAX_STRATEGY_ATTEMPTS", "3"))     # 2-agentes: estratégias DIFERENTES (o FIND itera = Loop 2)
+MAX_CORRECTOR_ATTEMPTS = int(os.getenv("MAX_CORRECTOR_ATTEMPTS", "2"))   # WRITER attempts per strategy
+MAX_STRATEGY_ATTEMPTS = int(os.getenv("MAX_STRATEGY_ATTEMPTS", "3"))     # 2-agent: DIFFERENT strategies (the FIND iterates = Loop 2)
 
 
 def _route_after_architect(state: PipelineState) -> str:
-    """2-agentes: architect DECIDE a estratégia → writer ESCREVE. Raw: architect ESCREVE → executor valida."""
+    """2-agent: architect DECIDES the strategy → writer WRITES. Raw: architect WRITES → executor validates."""
     return "corrector" if two_agent_mode() else "executor"
 
 # Rewrite→Index combination: when an APPROVED rewrite gives only a MARGINAL time gain, an index on the
@@ -81,38 +81,38 @@ def _route_after_executor(state: PipelineState) -> str:
     # FIND stays unaided (the hint names no technique, no benchmark identifier — see metodologia §0). What
     # reflection can't fix, the deterministic DETECTOR handles in production. No second model, fully local.
 
-    # ===== Modo 2-AGENTES (TWO_AGENT_MODE): architect DECIDE → writer ESCREVE; cascata de feedback =====
+    # ===== 2-AGENT mode (TWO_AGENT_MODE): architect DECIDES → writer WRITES; feedback cascade =====
     if two_agent_mode():
-        wa = state.get("corrector_attempts", 0)   # tentativas do WRITER pra estratégia atual
-        sa = state.get("strategy_attempts", 0)     # estratégias DIFERENTES do architect (o FIND itera)
+        wa = state.get("corrector_attempts", 0)   # WRITER attempts for the current strategy
+        sa = state.get("strategy_attempts", 0)     # DIFFERENT strategies from the architect (the FIND iterates)
         if errors:
             if wa < MAX_CORRECTOR_ATTEMPTS:
-                return "corrector"   # erro de WRITE → writer RE-ESCREVE a MESMA estratégia
+                return "corrector"   # WRITE error → writer RE-WRITES the SAME strategy
             if sa < MAX_STRATEGY_ATTEMPTS:
-                return "architect"   # writer ESGOTOU (estratégia inescrevível) → RE-ESTRATÉGIA
-            # ambos esgotaram → b→b → cai no índice/END abaixo
+                return "architect"   # writer EXHAUSTED (unwritable strategy) → RE-STRATEGY
+            # both exhausted → b→b → falls through to index/END below
         elif (
             state.get("retry_hint") and sa < MAX_STRATEGY_ATTEMPTS
             and not cache_hit and not state.get("cached_strategy_id")
             and not _suggestions_only_index(state)
         ):
-            return "architect"       # no-gain (válido mas inútil) → RE-ESTRATÉGIA (Loop 2)
-            # #12/#10b (2026-07-13): NÃO re-estratégia quando a estratégia veio do CACHE (cached_strategy_id).
-            # O cache é a melhor estratégia validada pra esta forma; se deu no_gain, re-raciocinar não ajuda e
-            # gira sem convergir (o q38 rodou até 900s re-propondo a mesma técnica). Hit no_gain → SAI como no_gain.
-        # land OU esgotado → índice/END abaixo (pula o roteamento raw)
+            return "architect"       # no-gain (valid but useless) → RE-STRATEGY (Loop 2)
+            # #12/#10b (2026-07-13): NO re-strategy when the strategy came from the CACHE (cached_strategy_id).
+            # The cache is the best validated strategy for this shape; if it gave no_gain, re-reasoning does not help and
+            # spins without converging (q38 ran up to 900s re-proposing the same technique). Hit no_gain → EXITS as no_gain.
+        # land OR exhausted → index/END below (skips the raw routing)
     else:
-        # ===== Modo RAW (+ B1 corrector-fallback) — roteamento original =====
-        # B1: botch MECÂNICO + CORRECTOR_ENABLED → coder repara preservando; bounded por corrector_attempts.
+        # ===== RAW mode (+ B1 corrector-fallback) — original routing =====
+        # B1: MECHANICAL botch + CORRECTOR_ENABLED → coder repairs while preserving; bounded by corrector_attempts.
         if (
             errors and corrector_enabled() and get_backend().is_mechanical_failure(errors)
             and state.get("corrector_attempts", 0) < MAX_CORRECTOR_ATTEMPTS
         ):
             return "corrector"
-        # Reflexão por erro: volta pro architect com os erros (mesmo modelo se auto-corrige via hints).
+        # Reflection on error: back to the architect with the errors (same model self-corrects via hints).
         if errors and iterations < MAX_REFLECTION_ITERATIONS:
             return "architect"
-        # Quality retry: aprovado mas sem ganho → tenta estratégia diferente (pula se só sobrou índice).
+        # Quality retry: approved but no gain → tries a different strategy (skipped if only index is left).
         if (
             state.get("retry_hint") and state.get("retry_attempts", 0) < MAX_RETRY_ATTEMPTS
             and not cache_hit and not _suggestions_only_index(state)
@@ -158,7 +158,7 @@ def build_graph() -> StateGraph:
     graph.add_node("executor", executor)
     graph.add_node("index_advisor", index_advisor)
     graph.add_node("index_simulation_validator", index_simulation_validator)
-    graph.add_node("corrector", corrector)  # WRITE-agent (opt-in CORRECTOR_ENABLED) — arm "2 agentes"
+    graph.add_node("corrector", corrector)  # WRITE-agent (opt-in CORRECTOR_ENABLED) — arm "2 agents"
     # persuasion_layer (DBA-facing "Create?" classification) is OUT of the path — it is product framing,
     # not needed for MEASUREMENT. The index recording the matrix consumes (save_index_run →
     # .cache/index_suggestions) reads simulation_reports DIRECTLY in input_router, independent of it.
@@ -167,7 +167,7 @@ def build_graph() -> StateGraph:
     graph.add_edge(START, "input_router")
     graph.add_edge("input_router", "schema_analyst")
     graph.add_edge("schema_analyst", "architect")
-    # architect → executor (raw) | writer/corrector (2-agentes): o architect DECIDE, o writer ESCREVE
+    # architect → executor (raw) | writer/corrector (2-agent): the architect DECIDES, the writer WRITES
     graph.add_conditional_edges(
         "architect",
         _route_after_architect,
@@ -183,7 +183,7 @@ def build_graph() -> StateGraph:
             END: END,
         },
     )
-    graph.add_edge("corrector", "executor")  # repaired SQL → re-validate (S=1 + tempo)
+    graph.add_edge("corrector", "executor")  # repaired SQL → re-validate (S=1 + time)
     graph.add_edge("index_advisor", "index_simulation_validator")
     graph.add_edge("index_simulation_validator", END)
 

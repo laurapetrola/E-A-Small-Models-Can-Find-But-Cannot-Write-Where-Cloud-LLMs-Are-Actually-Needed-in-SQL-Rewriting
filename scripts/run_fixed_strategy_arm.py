@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""R2-D3 / R2-R2 (revisão EDBT 2027, #266) — BRAÇO B: reexecuta o σ gravado de cada run da C1.
+"""R2-D3 / R2-R2 (EDBT 2027 revision, #266) — ARM B: re-runs the recorded σ of each C1 run.
 
-⭐ O QUE ESTE BRAÇO ISOLA. O Braço A (`run_matrix` com `FIXED_STRATEGY` = texto genérico) e este correm
-   o MESMO escritor de nuvem, no MESMO dia, com o MESMO orçamento de tentativas e o MESMO gate
-   (`full_multiset`). A ÚNICA diferença é σ: genérico (A) × o σ que o achador local produziu na C1 (B).
-   ⇒ A diferença A×B mede a contribuição do σ, sem a deriva da API entre agosto e dezembro.
+WHAT THIS ARM ISOLATES. Arm A (`run_matrix` with `FIXED_STRATEGY` = generic text) and this one run
+   the SAME cloud writer, on the SAME day, with the SAME attempt budget and the SAME gate
+   (`full_multiset`). The ONLY difference is σ: generic (A) × the σ that the local finder produced in C1 (B).
+   ⇒ The A×B difference measures the contribution of σ, without the API drift between August and December.
 
-⛔⛔ O QUE ESTE BRAÇO NÃO REPRODUZ, e o paper tem de dizer:
-   1. Reexecuta o σ FINAL de cada run da C1. Em 61 das 108 runs reais o Loop 2 correu 3 estratégias,
-      e σ₁ e σ₂ NÃO foram gravados. Aqui o σ final é fixado para TODAS as tentativas — o mesmo
-      mecanismo do Braço A, o que mantém o par limpo, mas não é a dinâmica da C1.
-   2. Os 2 σ NULOS (q18 k1, q27 k2: o FIND estourou os 450 s na C1) são registados com o desfecho
-      original e ⛔ SEM chamar o escritor — o escritor também nunca correu na C1. Inventar um σ para
-      eles seria medir uma run que não existiu.
+WHAT THIS ARM DOES NOT REPRODUCE, and the paper has to say so:
+   1. It re-runs the FINAL σ of each C1 run. In 61 of the 108 real runs Loop 2 ran 3 strategies,
+      and σ₁ and σ₂ were NOT recorded. Here the final σ is fixed for ALL attempts — the same
+      mechanism as Arm A, which keeps the pair clean, but it is not the C1 dynamics.
+   2. The 2 NULL σ (q18 k1, q27 k2: the FIND blew past the 450 s in C1) are recorded with the original
+      outcome and WITHOUT calling the writer — the writer never ran in C1 either. Inventing a σ for
+      them would mean measuring a run that never existed.
 
-O PAREAMENTO É VERIFICÁVEL: cada trace gravado traz `paired_strategy_id` = sha256(σ)[:12], que tem de
-bater com o `sigma_id` do manifesto. A verificação está no fim deste script.
+THE PAIRING IS VERIFIABLE: each recorded trace carries `paired_strategy_id` = sha256(σ)[:12], which must
+match the manifest's `sigma_id`. The check is at the end of this script.
 
-Uso:
+Usage:
     .venv/bin/python scripts/run_fixed_strategy_arm.py --dry-run
     .venv/bin/python scripts/run_fixed_strategy_arm.py
 """
@@ -36,7 +36,7 @@ sys.path.insert(0, RAIZ)
 sys.path.insert(0, os.path.join(RAIZ, "scripts"))
 os.chdir(RAIZ)
 
-import run_matrix as RM  # noqa: E402  — mesma URL, mesmo rótulo de modelo, mesmo load_dotenv
+import run_matrix as RM  # noqa: E402  — same URL, same model label, same load_dotenv
 
 MANIFESTO = "documentation/experiments/revision_edbt27/arm_b_pairing_c1.json"
 PROGRESSO = "documentation/experiments/revision_edbt27/arm_b_progress.jsonl"
@@ -63,12 +63,12 @@ def _marca(par: dict, **extra) -> None:
 
 
 def _registar_sigma_nulo(par: dict, sql: str) -> None:
-    """⛔ Fiel à C1: sem σ o escritor nunca correu ⇒ o desfecho é o original (`timeout` do FIND)."""
+    """Faithful to C1: without σ the writer never ran ⇒ the outcome is the original one (the FIND's `timeout`)."""
     from src.pipeline.backends import get_db_type
     from src.pipeline.discovery.suggestion_store import save_run
     from src.pipeline import verification as V
-    # ⛔ 05/12 05:55 — era `RM._model_label()`, que NÃO existe no run_matrix (ele importa-o do router):
-    #    o Braço B parou no 1º σ nulo (par 19/63). Mesma função que o servidor usa ⇒ mesmo rótulo.
+    # 05/12 05:55 — it was `RM._model_label()`, which does NOT exist in run_matrix (it imports it from the router):
+    #    Arm B stopped at the 1st null σ (pair 19/63). Same function the server uses ⇒ same label.
     from src.routers.input_router import _model_label
     save_run(suggestions=[], improvement_pct=None, raw_sql=sql, model=_model_label() or "?",
              outcome=par["c1_outcome"], db_type=get_db_type(), inference_ms=0.0,
@@ -89,11 +89,11 @@ def main() -> None:
     feitos = _feitos()
     fila = [p for p in pares if (p["query"], p["k"]) not in feitos]
     store = os.getenv("SUGGESTION_STORE_DIR", "")
-    print(f"== BRAÇO B | {len(pares)} pares · {len(feitos)} já feitos · {len(fila)} a correr · store={store}")
+    print(f"== ARM B | {len(pares)} pairs · {len(feitos)} already done · {len(fila)} to run · store={store}")
     if "paired_c1" not in store:
-        sys.exit("⛔ SUGGESTION_STORE_DIR não é o store do Braço B — a matriz não descreve esta célula.")
+        sys.exit("SUGGESTION_STORE_DIR is not the Arm B store — the matrix does not describe this cell.")
     if os.getenv("FIXED_STRATEGY", "").strip():
-        sys.exit("⛔ FIXED_STRATEGY global está definido — no Braço B o σ vem POR PEDIDO. Limpe-o.")
+        sys.exit("global FIXED_STRATEGY is set — in Arm B σ comes PER REQUEST. Clear it.")
     if a.dry_run:
         for p in fila[:5]:
             print(f"   {p['query']} k{p['k']}  σ={'NULO' if p['sigma_null'] else p['sigma_id']}")
@@ -106,8 +106,8 @@ def main() -> None:
         if p["sigma_null"]:
             _registar_sigma_nulo(p, sql)
             _marca(p, sigma_null=True)
-            print(f"  [{i}/{len(fila)}] {p['query']} k{p['k']}: σ NULO na C1 ⇒ desfecho original "
-                  f"'{p['c1_outcome']}', escritor NÃO chamado")
+            print(f"  [{i}/{len(fila)}] {p['query']} k{p['k']}: NULL σ in C1 ⇒ original outcome "
+                  f"'{p['c1_outcome']}', writer NOT called")
             continue
         try:
             data = json.dumps({"sql": sql, "fixed_strategy": p["sigma"]}).encode()
@@ -123,7 +123,7 @@ def main() -> None:
         except Exception as e:
             msg = str(e)[:200]
             print(f"  [{i}/{len(fila)}] {p['query']} k{p['k']}: FAILED → {msg} ({time.time()-t0:.0f}s)")
-            # mesmo tratamento do run_matrix: timeout do CLIENTE vira registo `timeout` (não some)
+            # same handling as run_matrix: a CLIENT timeout becomes a `timeout` record (it does not disappear)
             if "timed out" in msg.lower() or "timeout" in msg.lower():
                 from src.pipeline.backends import get_db_type
                 from src.pipeline.discovery.suggestion_store import save_run
@@ -133,11 +133,11 @@ def main() -> None:
                          verification_meta={"replay_of": p["c1_file"], "client_timeout": True})
                 _marca(p, client_timeout=True)
 
-    # ── verificação do pareamento: o σ que chegou ao disco é o do manifesto? ───────────────
+    # ── pairing check: is the σ that reached the disk the manifest's? ───────────────
     prog = [json.loads(l) for l in open(PROGRESSO)] if os.path.exists(PROGRESSO) else []
     vivos = [d for d in prog if d.get("sigma_id")]
     bate = sum(1 for d in vivos if d.get("sid_trace") == d["sigma_id"])
-    print(f"\n== done: {ok} ok nesta execução · pareamento σ manifesto→trace: {bate}/{len(vivos)} batem")
+    print(f"\n== done: {ok} ok in this execution · σ pairing manifest→trace: {bate}/{len(vivos)} match")
 
 
 if __name__ == "__main__":

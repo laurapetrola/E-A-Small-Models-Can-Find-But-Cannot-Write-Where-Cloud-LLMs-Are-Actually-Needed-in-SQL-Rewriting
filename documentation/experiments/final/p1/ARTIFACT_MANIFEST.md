@@ -9,6 +9,9 @@
 > exactly what each thing is, so the difference is a **declared criterion** and not an
 > open question.
 
+> **EDBT 2027 revision.** Stores and code added for the revision are described in
+> [revision_edbt27/README.md](../../revision_edbt27/README.md).
+
 
 ## IN THE PAPER — cell documented  — 28 stores · 2014 runs
 

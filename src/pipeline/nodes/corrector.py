@@ -49,30 +49,30 @@ def _format_history(history: list[str], broken: str) -> str:
 
 
 def two_agent_mode() -> bool:
-    """TWO_AGENT_MODE: o architect DECIDE a estratégia (não escreve SQL) e o writer (este nó) ESCREVE dela.
-    OFF (default) = RAW (1 agente, architect escreve o SQL) — baseline intacto."""
+    """TWO_AGENT_MODE: the architect DECIDES the strategy (does not write SQL) and the writer (this node) WRITES from it.
+    OFF (default) = RAW (1 agent, the architect writes the SQL) — baseline intact."""
     return os.getenv("TWO_AGENT_MODE", "").strip().lower() in ("1", "true", "on", "yes")
 
 
 def _writer_which() -> str:
-    """Qual writer: 'local' (produto, ollama) | 'cloud' (teto/oráculo, API). Backward-compat: se
-    FORMALIZER_API_BASE estiver setado (toggle antigo da sonda), força cloud."""
+    """Which writer: 'local' (product, ollama) | 'cloud' (ceiling/oracle, API). Backward-compat: if
+    FORMALIZER_API_BASE is set (old probe toggle), forces cloud."""
     if os.getenv("FORMALIZER_API_BASE"):
         return "cloud"
     return os.getenv("WRITER_BACKEND", "local").strip().lower()
 
 
 def local_writer_window() -> dict:
-    """Janela do escritor LOCAL (R2-D4, 2026-12-08). Opt-in, DESLIGADO por omissão.
+    """LOCAL writer window (R2-D4, 2026-12-08). Opt-in, OFF by default.
 
-    Sem as variáveis, nada é passado ao Ollama e o escritor local herda o default do servidor
-    (Ollama 0.24.0: `num_ctx` 4.096 por VRAM) ⇒ todas as células antigas (L4, SL1, W1, W2, …) ficam
-    inalteradas. O controlo W2-16k liga só isto:
-      LOCAL_WRITER_NUM_CTX     — janela de contexto (prompt + saída), ex. 16384
-      LOCAL_WRITER_NUM_PREDICT — teto de tokens gerados; -1 = sem teto (= o default do Ollama), passado
-                                 EXPLÍCITO para ficar gravado no registo
-    ⛔ Nome próprio, ⛔ não `NUM_CTX`: o FIND (`connections.get_llm`) já fixa 16384 no código e não
-    pode ser confundido com o escritor. Inteiros inválidos ⇒ ValueError (falha alto, não silencioso).
+    Without the variables, nothing is passed to Ollama and the local writer inherits the server default
+    (Ollama 0.24.0: `num_ctx` 4,096 by VRAM) ⇒ all old cells (L4, SL1, W1, W2, …) stay
+    unchanged. The W2-16k control turns on only this:
+      LOCAL_WRITER_NUM_CTX     — context window (prompt + output), e.g. 16384
+      LOCAL_WRITER_NUM_PREDICT — cap on generated tokens; -1 = no cap (= the Ollama default), passed
+                                 EXPLICITLY so that it is recorded in the entry
+    Its own name, not `NUM_CTX`: the FIND (`connections.get_llm`) already fixes 16384 in code and must not
+    be confused with the writer. Invalid integers ⇒ ValueError (fails loudly, not silently).
     """
     out = {}
     for env, key in (("LOCAL_WRITER_NUM_CTX", "num_ctx"), ("LOCAL_WRITER_NUM_PREDICT", "num_predict")):
@@ -83,8 +83,8 @@ def local_writer_window() -> dict:
 
 
 def _coder_llm(which: str | None = None):
-    """The CODE model. Seletor WRITER_BACKEND: local (qwen2.5-coder via ollama) | cloud (deepseek via API).
-    Backward-compat com o toggle antigo (FORMALIZER_API_BASE/CORRECTOR_MODEL)."""
+    """The CODE model. WRITER_BACKEND selector: local (qwen2.5-coder via ollama) | cloud (deepseek via API).
+    Backward-compat with the old toggle (FORMALIZER_API_BASE/CORRECTOR_MODEL)."""
     which = which or _writer_which()
     if which == "cloud":
         from langchain_openai import ChatOpenAI
@@ -158,7 +158,7 @@ def _coder_llm(which: str | None = None):
 
 
 def writer_label(which: str | None = None) -> str:
-    """'local:<model>' | 'cloud:<model>' — gravado no store (QUEM escreveu a técnica)."""
+    """'local:<model>' | 'cloud:<model>' — recorded in the store (WHO wrote the technique)."""
     which = which or _writer_which()
     if which == "cloud":
         # The reasoning regime goes IN THE LABEL: two cells with the same model but different
@@ -188,8 +188,8 @@ def corrector(state: PipelineState) -> PipelineState:
     if _b and _b != (raw_sql or "").strip() and _b not in (h.strip() for h in hist):
         hist.append(broken)
     import time as _time
-    # TEMPO DO WRITER (gap achado 2026-08-07): o coder não era cronometrado — total_inference subcontava o
-    # "pensamento total". Acumula no state (writer_inference_ms) através dos retries; input_router persiste.
+    # WRITER TIME (gap found 2026-08-07): the coder was not timed — total_inference under-counted the
+    # "total thinking". Accumulates in the state (writer_inference_ms) across retries; input_router persists it.
     _writer_ms = float(state.get("writer_inference_ms") or 0.0)
     # WRITER COST (2026-08-15): the provider returns token usage on every response and we were throwing
     # it away, so "is the cheaper writer actually cheaper?" had NO answer from our own data — only the
@@ -197,11 +197,11 @@ def corrector(state: PipelineState) -> PipelineState:
     _tok_in = int(state.get("writer_tokens_in") or 0)
     _tok_out = int(state.get("writer_tokens_out") or 0)
     _calls = int(state.get("writer_calls") or 0)
-    # TELEMETRIA POR CHAMADA (R2-D4, 2026-12-08). Os tokens acima são CUMULATIVOS por run ⇒ não dizem se
-    # UMA chamada encheu a janela. Por chamada: prompt_eval_count, eval_count e done_reason
-    # ("length" ⇒ a geração foi cortada). Só o backend Ollama devolve estes campos; na nuvem fica None.
+    # PER-CALL TELEMETRY (R2-D4, 2026-12-08). The tokens above are CUMULATIVE per run ⇒ they do not say whether
+    # ONE call filled the window. Per call: prompt_eval_count, eval_count and done_reason
+    # ("length" ⇒ the generation was cut off). Only the Ollama backend returns these fields; in the cloud it is None.
     _call_log = list(state.get("writer_call_log") or [])
-    # janela EFETIVA desta chamada, gravada em cada entrada (None = não passada ⇒ default do Ollama)
+    # EFFECTIVE window of this call, recorded in each entry (None = not passed ⇒ Ollama default)
     _win = local_writer_window() if _writer_which() == "local" else {}
 
     def _bill(resp):
@@ -229,24 +229,24 @@ def corrector(state: PipelineState) -> PipelineState:
             _tok_out += int(u.get("completion_tokens") or 0)
         except Exception:
             pass
-    writer_error = None  # captura a CAUSA de um repair vazio (ex.: modelo do coder inexistente) — senão vira o genérico "no output"
+    writer_error = None  # captures the CAUSE of an empty repair (e.g. non-existent coder model) — otherwise it becomes the generic "no output"
     try:
         from langchain_core.messages import HumanMessage
         which = _writer_which()
         llm = _coder_llm(which)
         backend = get_backend()
         history = _format_history(state.get("attempt_history", []), broken)
-        if two_agent_mode() and state.get("strategy"):  # GERAR: escreve do ZERO a partir da estratégia do architect
-            # schema-linking (opt-in SCHEMA_LINKING): dá as colunas REAIS das tabelas → writer não alucina coluna
+        if two_agent_mode() and state.get("strategy"):  # GENERATE: writes from SCRATCH based on the architect's strategy
+            # schema-linking (opt-in SCHEMA_LINKING): gives the REAL table columns → the writer does not hallucinate a column
             _sl_on = os.getenv("SCHEMA_LINKING", "").strip().lower() in ("1", "true", "on", "yes")
             _schema = backend.relevant_schema_block(raw_sql) if _sl_on else ""
-            # linter de auto-consistência (opt-in WRITER_LINT): rejeita CTE-fantasma / coluna fora de escopo /
-            # ambígua ANTES de gastar execução e devolve a msg cirúrgica pro próximo prompt (loop interno bounded)
+            # self-consistency linter (opt-in WRITER_LINT): rejects phantom CTE / out-of-scope /
+            # ambiguous column BEFORE spending execution and returns the surgical message to the next prompt (bounded inner loop)
             _lint_on = os.getenv("WRITER_LINT", "").strip().lower() in ("1", "true", "on", "yes")
-            # pré-check formal `[4]` (opt-in SEMANTIC_PRECHECK): compara ORIGINAL × reescrita e barra as
-            # não-equivalências PROVÁVEIS (LIMIT interno / join derrubado / auto-join colapsado) ANTES de
-            # gastar execução. Validado offline contra 126 runs reais: pega 7/17 equiv-fail com ZERO
-            # falso-positivo nos 21 lands. Compartilha o loop bounded do lint (mesma mensagem cirúrgica).
+            # formal pre-check `[4]` (opt-in SEMANTIC_PRECHECK): compares ORIGINAL × rewrite and blocks the
+            # LIKELY non-equivalences (inner LIMIT / dropped join / collapsed self-join) BEFORE
+            # spending execution. Validated offline against 126 real runs: catches 7/17 equiv-fail with ZERO
+            # false positives on the 21 lands. Shares the bounded lint loop (same surgical message).
             _pc_on = os.getenv("SEMANTIC_PRECHECK", "").strip().lower() in ("1", "true", "on", "yes")
             _lint_max = int(os.getenv("WRITER_LINT_MAX", "2")) if (_lint_on or _pc_on) else 0
             # MASKING (opt-in, CLOUD leg only — P2/RQ5 Gate 3): the cloud coder gets a bijectively
@@ -277,7 +277,7 @@ def corrector(state: PipelineState) -> PipelineState:
             repaired = None
             for _li in range(_lint_max + 1):
                 prompt = backend.build_generate_prompt(original=_o_sql, strategy=_o_strat, errors=_errs, history=_o_hist, schema_context=_o_schema)
-                if _mm is not None:  # non-leak guarantee (peça c): the payload carries only structure
+                if _mm is not None:  # non-leak guarantee (part c): the payload carries only structure
                     _leaks = _mask.find_leaks(prompt, _mm)
                     if _leaks:
                         log.warning(f"[corrector] MASKING LEAK — real tokens in cloud payload: {_leaks[:8]}")
@@ -293,16 +293,16 @@ def corrector(state: PipelineState) -> PipelineState:
                     _ok, _msg = backend.lint_self_consistency(repaired)
                     _kind = "SELF-CONSISTENCY"
                 if _ok and _pc_on:
-                    _ok, _msg = backend.precheck_semantic_preservation(_o_sql, repaired)  # masked×masked (consistente)
+                    _ok, _msg = backend.precheck_semantic_preservation(_o_sql, repaired)  # masked×masked (consistent)
                     _kind = "EQUIVALENCE-PRESERVATION"
                 if _ok:
                     break
                 log.info(f"[corrector] {_kind} reject (try {_li+1}/{_lint_max+1}): {_msg[:90]}")
-                _base_errs = [_mask.mask_text(e, _mm) for e in errors] if _mm else list(errors)  # fica em espaço-mascarado
+                _base_errs = [_mask.mask_text(e, _mm) for e in errors] if _mm else list(errors)  # stays in masked space
                 _errs = _base_errs + [f"{_kind} error in your previous rewrite — you MUST fix it: {_msg}"]
-            if _mm is not None and repaired:  # sai do espaço-mascarado: o S=1/executor valida o SQL REAL
+            if _mm is not None and repaired:  # leaves masked space: S=1/executor validates the REAL SQL
                 repaired = _mask.unmask(repaired, _mm)
-        else:  # CORRIGIR: patcheia o botch (B1) — prompt engine-specific + sanitização ficam no backend
+        else:  # CORRECT: patches the botch (B1) — engine-specific prompt + sanitization stay in the backend
             prompt = backend.build_corrector_prompt(original=raw_sql, broken=broken, errors=errors, history=history)
             _t0 = _time.monotonic()
             resp = llm.invoke([HumanMessage(content=prompt)])
@@ -311,7 +311,7 @@ def corrector(state: PipelineState) -> PipelineState:
             repaired = backend.extract_query(resp.content)
     except Exception as _e:
         which = _writer_which(); repaired = None
-        writer_error = f"{writer_label(which)} call failed: {str(_e)[:160]}"  # ex.: modelo inexistente / conexão / timeout do coder
+        writer_error = f"{writer_label(which)} call failed: {str(_e)[:160]}"  # e.g. non-existent model / connection / coder timeout
         log.warning(f"[corrector] WRITER call FAILED — {writer_error}")
     # No-op repair (failed, empty, unchanged, or REVERTED to the original) → hand back to the normal
     # reflection loop. A revert to the original is NOT a repair: the prompt forbids it, and accepting it
@@ -320,31 +320,31 @@ def corrector(state: PipelineState) -> PipelineState:
     # The corrector REPAIRS the strategy or does nothing — it never destroys it by reverting.
     log.info(f"[corrector] raw repair ({attempts}, writer={which}): {(repaired or '')[:220]!r}")
     _be = get_backend()
-    _gen = two_agent_mode() and bool(state.get("strategy"))   # modo GERAR (2-agentes) vs CORRIGIR (B1)
+    _gen = two_agent_mode() and bool(state.get("strategy"))   # GENERATE mode (2-agent) vs CORRECT (B1)
     base = {**state, "corrector_attempts": attempts, "attempt_history": hist,
             "writer_inference_ms": round(_writer_ms, 1), "writer_tokens_in": _tok_in,
             "writer_tokens_out": _tok_out, "writer_calls": _calls, "writer_call_log": _call_log}
-    # No-op / revert ao ORIGINAL → descarta. (No modo CORRIGIR, reverter ao botch também é no-op.)
+    # No-op / revert to the ORIGINAL → discard. (In CORRECT mode, reverting to the botch is also a no-op.)
     _revert = (_norm(repaired) == _norm(raw_sql)) if _gen else (_norm(repaired) in (_norm(broken), _norm(raw_sql)))
     if not repaired or _revert:
-        log.info("[corrector] DISCARDED — empty / reverteu ao original" + ("" if _gen else " ou ao botch"))
+        log.info("[corrector] DISCARDED — empty / reverted to original" + ("" if _gen else " or to botch"))
         return {**base, "from_corrector": False, **({"writer_error": writer_error} if writer_error else {})}
     if _gen:
-        # GERAR: não há botch a preservar — só barra reverter ao original (inclusive ≈original, não-exato)
+        # GENERATE: there is no botch to preserve — only blocks reverting to the original (including ≈original, non-exact)
         import difflib
         if difflib.SequenceMatcher(None, _norm(repaired), _norm(raw_sql)).ratio() > 0.95:
-            log.info("[corrector] DISCARDED — ≈ original (não aplicou a estratégia)")
+            log.info("[corrector] DISCARDED — ≈ original (did not apply the strategy)")
             return {**base, "from_corrector": False}
     else:
-        # CORRIGIR: prova que só REPAROU (não mudou a estratégia do botch) — gate FORTE (Jaccard + AST + revert)
+        # CORRECT: proves it only REPAIRED (did not change the botch's strategy) — STRONG gate (Jaccard + AST + revert)
         _tp_ok, _tp_why = _be.technique_preserved(broken, repaired, original=raw_sql)
         if not _be.corrector_preserved_strategy(raw_sql, broken, repaired) or _tp_ok is False:
             log.info(f"[corrector] DISCARDED — changed strategy ({_tp_why if _tp_ok is False else 'token-set overlap below threshold'})")
             return {**base, "from_corrector": False}
-    # ADERÊNCIA (opt-in WRITER_ADHERENCE_CHECK): juiz LLM LOCAL independente do writer → o SQL aplicou a
-    # TÉCNICA da estratégia do architect, ou re-otimizou sozinho? MÉTRICA gravada (não gate — falso-positivo
-    # do juiz não deve barrar land válido). Protege a atribuição FIND-qwen / WRITE-cloud. reasoning=False
-    # (é classificação, como o labeler). Fail-open: qualquer erro → adherence=None.
+    # ADHERENCE (opt-in WRITER_ADHERENCE_CHECK): LOCAL LLM judge independent of the writer → did the SQL apply the
+    # TECHNIQUE of the architect's strategy, or did it re-optimize on its own? Recorded METRIC (not a gate — a judge
+    # false positive must not block a valid land). Protects the FIND-qwen / WRITE-cloud attribution. reasoning=False
+    # (it is classification, like the labeler). Fail-open: any error → adherence=None.
     adherence = None
     if _gen and os.getenv("WRITER_ADHERENCE_CHECK", "").strip().lower() in ("1", "true", "on", "yes"):
         try:
@@ -358,12 +358,12 @@ def corrector(state: PipelineState) -> PipelineState:
             log.info(f"[corrector] ADHERENCE judge → {_verdict}")
         except Exception as _e:
             log.info(f"[corrector] ADHERENCE check failed (fail-open): {_e}")
-    # ADHERENCE GATE (opt-in ADHERENCE_GATE — decisão 2026-08-02): a estratégia DEVE ser preservada.
-    # DEVIATED → DESCARTA e re-alimenta o loop com a causa (o coder refaz implementando A estratégia).
-    # DEFAULT OFF nas células de MEDIÇÃO (comparabilidade: as células medidas rodaram métrica-only;
-    # varredura 2026-08-02: 18/1265 lands deviated, ZERO nas células das claims TPC-DS → o gate não
-    # altera nenhum resultado reportado). ON = política de PRODUÇÃO (pureza de atribuição; custo medido:
-    # descartaria os 18 lands válidos-mas-coder-atribuídos, quase todos IMDb marginais).
+    # ADHERENCE GATE (opt-in ADHERENCE_GATE — decision 2026-08-02): the strategy MUST be preserved.
+    # DEVIATED → DISCARDS and feeds the loop back with the cause (the coder redoes it implementing THE strategy).
+    # DEFAULT OFF in the MEASUREMENT cells (comparability: the measured cells ran metric-only;
+    # sweep 2026-08-02: 18/1265 lands deviated, ZERO in the cells of the TPC-DS claims → the gate does not
+    # change any reported result). ON = PRODUCTION policy (attribution purity; measured cost:
+    # it would discard the 18 valid-but-coder-attributed lands, almost all marginal IMDb).
     if (adherence and adherence.get("verdict") == "deviated"
             and os.getenv("ADHERENCE_GATE", "").strip().lower() in ("1", "true", "on", "yes")):
         log.info("[corrector] ADHERENCE GATE — deviated rewrite DISCARDED (strategy must be preserved); retry with cause")
@@ -371,5 +371,5 @@ def corrector(state: PipelineState) -> PipelineState:
                 "reflection_errors": ["your previous rewrite DEVIATED from the given strategy — you MUST "
                                       "implement THE strategy's technique; do not substitute a different optimization"]}
     log.info(f"[corrector] ACCEPTED ({'generate' if _gen else 'repair'}) — handing back to executor")
-    # RE-VALIDA no executor (limpa errors). from_corrector=True = o WRITER produziu este SQL (b→a). writer_used = quem.
+    # RE-VALIDATES in the executor (clears errors). from_corrector=True = the WRITER produced this SQL (b→a). writer_used = who.
     return {**base, "optimized_sql": repaired, "reflection_errors": [], "from_corrector": True, "writer_used": writer_label(which), "adherence": adherence}

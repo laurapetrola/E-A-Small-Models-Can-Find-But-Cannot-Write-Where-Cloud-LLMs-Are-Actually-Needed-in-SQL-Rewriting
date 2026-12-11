@@ -1,33 +1,33 @@
 #!/usr/bin/env python3
-"""R1-D3 / R2-D7 — DISTRIBUIÇÃO DE SPEEDUP, REGRESSÕES, REDUÇÃO AGREGADA E AMORTIZAÇÃO.
+"""R1-D3 / R2-D7 — SPEEDUP DISTRIBUTION, REGRESSIONS, AGGREGATE REDUCTION AND AMORTIZATION.
 
-⭐ O QUE OS REVISORES PEDIRAM, e que a contagem de lands não responde: um land diz *quantas*
-   queries aceleraram; não diz *quanto*, nem quantas PIORARAM, nem se o conselho se paga.
-   Este script lê os stores (⛔ não toca no banco) e produz as quatro coisas:
-     1. distribuição de speedup — mediana, média, média GEOMÉTRICA, percentis;
-     2. regressões — % de execuções que pioraram e a MAGNITUDE da pior (tail risk);
-     3. redução agregada do workload — baseline somado vs. melhor reescrita aceita, por célula;
-     4. break-even de amortização — quantas execuções repetidas pagam a inferência.
+WHAT THE REVIEWERS ASKED FOR, which the land count does not answer: a land says *how many*
+   queries got faster; it does not say *by how much*, nor how many got WORSE, nor whether the advice pays for itself.
+   This script reads the stores (it does not touch the database) and produces the four things:
+     1. speedup distribution — median, mean, GEOMETRIC mean, percentiles;
+     2. regressions — % of executions that got worse and the MAGNITUDE of the worst (tail risk);
+     3. aggregate workload reduction — summed baseline vs. best accepted rewrite, per cell;
+     4. amortization break-even — how many repeated executions pay for the inference.
 
-⛔⛔ A ARMADILHA NÚMERO UM: NÃO MISTURAR LIMITE INFERIOR COM MEDIDA. Quando a original estoura o
-   orçamento, o store grava `original_floor_ms` + `improvement_lower_bound_pct` — um "≥ X%", não um
-   "X%". Juntá-los na mesma estatística já produziu um "89%" que não existia (era mistura de
-   `≥X%` com medidas). Aqui os dois conjuntos são contados e reportados SEPARADAMENTE, sempre.
-   ⚠️ E os de limite inferior são as queries PESADAS — onde o ganho real é MAIOR. ⇒ Reportar a
-   mediana só sobre os medidos é CONSERVADOR, e isso tem de ser dito no paper.
+PITFALL NUMBER ONE: DO NOT MIX A LOWER BOUND WITH A MEASUREMENT. When the original blows past the
+   budget, the store records `original_floor_ms` + `improvement_lower_bound_pct` — a "≥ X%", not an
+   "X%". Putting them in the same statistic once produced an "89%" that did not exist (it was a mix of
+   `≥X%` with measurements). Here the two sets are counted and reported SEPARATELY, always.
+   And the lower-bound ones are the HEAVY queries — where the real gain is LARGER. ⇒ Reporting the
+   median over the measured ones only is CONSERVATIVE, and that has to be said in the paper.
 
-⛔⛔ A ARMADILHA NÚMERO DOIS: O LABELER NÃO É PARTE DO ADVISOR. `metrics.total_inference_ms` soma
-   FIND + WRITE + **labeler**, e o labeler é instrumento de MEDIÇÃO nosso (rotula a técnica
-   descoberta), não um custo que um utilizador pagaria. Incluí-lo INFLA o break-even. Por isso o
-   break-even sai em DUAS versões, e a do produto é a que exclui o labeler.
+PITFALL NUMBER TWO: THE LABELER IS NOT PART OF THE ADVISOR. `metrics.total_inference_ms` adds up
+   FIND + WRITE + **labeler**, and the labeler is our MEASUREMENT instrument (it labels the discovered
+   technique), not a cost a user would pay. Including it INFLATES the break-even. That is why the
+   break-even comes out in TWO versions, and the product one is the one that excludes the labeler.
 
-⚠️ REGRESSÃO VIVE FORA DOS LANDS. Uma reescrita que passa o S=1 mas fica MAIS LENTA é `no_gain`,
-   não `rewrite_correct`. ⇒ A varredura de regressões cobre TODOS os outcomes com os dois tempos
-   medidos; ⛔ olhar só os lands daria 0% de regressão por construção.
+REGRESSION LIVES OUTSIDE THE LANDS. A rewrite that passes S=1 but is SLOWER is `no_gain`,
+   not `rewrite_correct`. ⇒ The regression sweep covers ALL outcomes with both times
+   measured; looking only at the lands would give 0% regression by construction.
 
-Uso:
+Usage:
     .venv/bin/python scripts/speedup_distribution_table.py
-    .venv/bin/python scripts/speedup_distribution_table.py --latex   # corpo da tabela p/ o apêndice
+    .venv/bin/python scripts/speedup_distribution_table.py --latex   # table body for the appendix
 """
 from __future__ import annotations
 
@@ -44,8 +44,8 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def rotulos() -> dict[str, tuple]:
-    """O mapa canónico das 28 células, lido de gen_table_T1.py — ⛔ não duplicar aqui.
-    Uma segunda cópia divergiria em silêncio, e o número publicado sairia de uma delas."""
+    """The canonical map of the 28 cells, read from gen_table_T1.py — do not duplicate it here.
+    A second copy would silently diverge, and the published number would come from one of them."""
     src = open(os.path.join(RAIZ, "scripts", "gen_table_T1.py")).read()
     blk = src[src.index("ROTULO = {"):src.index("FILTRO =")]
     out = {}
@@ -68,7 +68,7 @@ def carregar() -> list[dict]:
                 r = json.load(open(f))
             except Exception:
                 continue
-            # FILTRO do T1: `tpcds_mysql` é store MISTO (regime plan + noplan); só o noplan é P1.
+            # T1's FILTRO: `tpcds_mysql` is a MIXED store (plan + noplan regime); only noplan is P1.
             if store == "tpcds_mysql" and "noplan" not in (r.get("model") or ""):
                 continue
             r["_cod"], r["_arm"], r["_ds"], r["_eng"] = cod, arm, ds, eng
@@ -96,15 +96,15 @@ def pct(xs: list[float], p: float) -> float | None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--latex", action="store_true", help="imprime o corpo LaTeX da tabela do apêndice")
+    ap.add_argument("--latex", action="store_true", help="prints the LaTeX body of the appendix table")
     ap.add_argument("--out", default=".cache/_r1d3_speedup_distribution.json")
     a = ap.parse_args()
 
     recs = carregar()
     lands = [r for r in recs if r.get("outcome") == "rewrite_correct"]
 
-    # ── 1. DISTRIBUIÇÃO DE SPEEDUP ────────────────────────────────────────────────────────────
-    # ⛔ `medidos` exige original_ms E optimized_ms. `limite` são os que só têm o "≥".
+    # ── 1. SPEEDUP DISTRIBUTION ────────────────────────────────────────────────────────────
+    # `medidos` requires original_ms AND optimized_ms. `limite` are the ones that only have the "≥".
     medidos = [r for r in lands if et(r).get("original_ms") and et(r).get("optimized_ms")]
     limite = [r for r in lands if not et(r).get("original_ms") and et(r).get("improvement_lower_bound_pct")]
     melhoria = [et(r)["improvement_pct"] for r in medidos if et(r).get("improvement_pct") is not None]
@@ -112,51 +112,51 @@ def main() -> None:
     lb = [et(r)["improvement_lower_bound_pct"] for r in limite]
 
     print("=" * 78)
-    print("1. DISTRIBUIÇÃO DE SPEEDUP  (apenas lands com ganho MEDIDO)")
+    print("1. SPEEDUP DISTRIBUTION  (only lands with a MEASURED gain)")
     print("=" * 78)
-    print(f"  runs no corpus      : {len(recs)}")
-    print(f"  lands (S=1 + ganho) : {len(lands)}")
-    print(f"  ├─ ganho MEDIDO     : {len(medidos)}")
-    print(f"  └─ só LIMITE INF.   : {len(limite)}   ⛔ NÃO entram nas estatísticas abaixo")
+    print(f"  runs in the corpus  : {len(recs)}")
+    print(f"  lands (S=1 + gain)  : {len(lands)}")
+    print(f"  ├─ MEASURED gain    : {len(medidos)}")
+    print(f"  └─ LOWER BOUND only : {len(limite)}   NOT included in the statistics below")
     if melhoria:
-        print(f"\n  melhoria %  mediana {st.median(melhoria):6.1f}   média {st.fmean(melhoria):6.1f}")
+        print(f"\n  improvement %  median {st.median(melhoria):6.1f}   mean {st.fmean(melhoria):6.1f}")
         print(f"              p25 {pct(melhoria,.25):5.1f} · p50 {pct(melhoria,.50):5.1f} · "
               f"p75 {pct(melhoria,.75):5.1f} · p90 {pct(melhoria,.90):5.1f}")
-        print(f"              intervalo {min(melhoria):.1f} a {max(melhoria):.1f}")
+        print(f"              range {min(melhoria):.1f} to {max(melhoria):.1f}")
     if speedup:
-        print(f"\n  ⭐ speedup   média GEOMÉTRICA {geo(speedup):.2f}x   mediana {st.median(speedup):.2f}x")
-        print(f"              máx {max(speedup):.1f}x · mín {min(speedup):.2f}x")
-        # ⛔⛔ O MÁXIMO É LIXO QUANDO O BASELINE É SUB-SEGUNDO. Um rácio de 155.500x vem de uma
-        #    original de ~0,2 ms: é divisão por quase-zero, não uma otimização de cinco ordens de
-        #    grandeza. ⇒ ⛔ NUNCA citar o máximo bruto no paper. A média geométrica sobre o
-        #    subconjunto >1s é o número defensável, e é esse que se reporta.
+        print(f"\n  speedup   GEOMETRIC mean {geo(speedup):.2f}x   median {st.median(speedup):.2f}x")
+        print(f"              max {max(speedup):.1f}x · min {min(speedup):.2f}x")
+        # THE MAXIMUM IS GARBAGE WHEN THE BASELINE IS SUB-SECOND. A ratio of 155,500x comes from an
+        #    original of ~0.2 ms: it is division by almost-zero, not an optimization of five orders of
+        #    magnitude. ⇒ NEVER cite the raw maximum in the paper. The geometric mean over the
+        #    >1s subset is the defensible number, and that is the one reported.
         sub = [et(r)["original_ms"] / et(r)["optimized_ms"] for r in medidos
                if et(r)["optimized_ms"] and et(r)["original_ms"] > 1000]
         if sub:
-            print(f"  ⭐ só baseline >1s (n={len(sub)}): geométrica {geo(sub):.2f}x · "
-                  f"mediana {st.median(sub):.2f}x · máx {max(sub):.1f}x")
-            print("     ⛔ é ESTE o speedup a citar — o máximo global vem de baseline sub-ms")
+            print(f"  baseline >1s only (n={len(sub)}): geometric {geo(sub):.2f}x · "
+                  f"median {st.median(sub):.2f}x · max {max(sub):.1f}x")
+            print("     THIS is the speedup to cite — the global maximum comes from a sub-ms baseline")
     if lb:
-        print(f"\n  ⚠️ os {len(lb)} de limite inferior: mediana ≥{st.median(lb):.1f}% "
-              f"(são as queries PESADAS ⇒ o conjunto medido é CONSERVADOR)")
+        print(f"\n  the {len(lb)} lower-bound ones: median ≥{st.median(lb):.1f}% "
+              f"(they are the HEAVY queries ⇒ the measured set is CONSERVATIVE)")
 
-    # ── 2. REGRESSÕES ─────────────────────────────────────────────────────────────────────────
-    # ⚠️ Sobre TODOS os outcomes com os dois tempos: uma reescrita mais lenta é `no_gain`.
+    # ── 2. REGRESSIONS ─────────────────────────────────────────────────────────────────────────
+    # Over ALL outcomes with both times: a slower rewrite is `no_gain`.
     comparaveis = [r for r in recs if et(r).get("original_ms") and et(r).get("optimized_ms")]
     piores = [(et(r)["improvement_pct"], r) for r in comparaveis
               if et(r).get("improvement_pct") is not None and et(r)["improvement_pct"] < 0]
     print("\n" + "=" * 78)
-    print("2. REGRESSÕES  (reescrita mais LENTA que a original) — tail risk")
+    print("2. REGRESSIONS  (rewrite SLOWER than the original) — tail risk")
     print("=" * 78)
-    print(f"  execuções com os dois tempos medidos : {len(comparaveis)}")
-    print(f"  das quais REGREDIRAM                 : {len(piores)}"
+    print(f"  executions with both times measured  : {len(comparaveis)}")
+    print(f"  of which REGRESSED                   : {len(piores)}"
           f"  ({100*len(piores)/len(comparaveis):.1f}%)" if comparaveis else "")
     if piores:
-        # ⛔⛔ PERCENTAGEM SOBRE BASELINE SUB-SEGUNDO É RUÍDO, NÃO TAIL RISK. Uma original de
-        #    0,2 ms que vira 200 ms é "−100.000%" e não significa nada operacionalmente: são
-        #    200 ms. Reportar só a percentagem produz um número que o revisor destrói em uma
-        #    linha. ⇒ Partir pelas MESMAS bandas do limiar de ganho (executor.py:109) e dar o
-        #    tail risk também em MILISSEGUNDOS ABSOLUTOS, que é o que dói na prática.
+        # A PERCENTAGE OVER A SUB-SECOND BASELINE IS NOISE, NOT TAIL RISK. An original of
+        #    0.2 ms that becomes 200 ms is "−100,000%" and means nothing operationally: it is
+        #    200 ms. Reporting only the percentage produces a number the reviewer destroys in one
+        #    line. ⇒ Split by the SAME bands as the gain threshold (executor.py:109) and give the
+        #    tail risk also in ABSOLUTE MILLISECONDS, which is what hurts in practice.
         def banda(ms: float) -> str:
             return "<=1s" if ms <= 1000 else ("1-10s" if ms <= 10000 else ">10s")
 
@@ -167,34 +167,34 @@ def main() -> None:
                 continue
             mags = sorted(p for p, _ in sub)
             abs_ms = sorted(et(r)["optimized_ms"] - et(r)["original_ms"] for _, r in sub)
-            print(f"  baseline {b:6s} n={len(comp):4d}  regrediram {len(sub):3d} "
+            print(f"  baseline {b:6s} n={len(comp):4d}  regressed {len(sub):3d} "
                   f"({100*len(sub)/len(comp):5.1f}%)", end="")
             if mags:
-                print(f"  mediana {st.median(mags):7.1f}%  pior +{abs_ms[-1]:.0f}ms")
+                print(f"  median {st.median(mags):7.1f}%  worst +{abs_ms[-1]:.0f}ms")
             else:
                 print()
         abs_all = sorted(((et(r)["optimized_ms"] - et(r)["original_ms"]), p, r) for p, r in piores)
-        print("  ⭐ as 5 piores em TEMPO ABSOLUTO (o que um utilizador sentiria):")
+        print("  the 5 worst in ABSOLUTE TIME (what a user would feel):")
         for d_ms, p, r in abs_all[-5:][::-1]:
             e = et(r)
             print(f"    +{d_ms:9.0f}ms ({p:9.1f}%)  {r['_cod']:8s} {r.get('outcome',''):16s} "
                   f"{e['original_ms']:9.0f} -> {e['optimized_ms']:9.0f}ms")
         aceitas = [p for p, r in piores if r.get("outcome") == "rewrite_correct"]
-        print(f"  ⭐ regressões ACEITAS como land: {len(aceitas)}" +
-              ("   ⇒ o limiar de ganho está a funcionar" if not aceitas else "   ⛔ INVESTIGAR"))
+        print(f"  regressions ACCEPTED as a land: {len(aceitas)}" +
+              ("   ⇒ the gain threshold is working" if not aceitas else "   INVESTIGATE"))
 
-    # ── 3. REDUÇÃO AGREGADA DO WORKLOAD, por célula ───────────────────────────────────────────
-    # ⭐ Por (célula, query): mediana do baseline vs MELHOR reescrita aceita. Mediana, não soma de
-    #    runs: n varia por célula, e somar runs daria peso a quem correu mais vezes.
+    # ── 3. AGGREGATE WORKLOAD REDUCTION, per cell ───────────────────────────────────────────
+    # Per (cell, query): median of the baseline vs BEST accepted rewrite. Median, not a sum of
+    #    runs: n varies per cell, and summing runs would give weight to whoever ran more times.
     print("\n" + "=" * 78)
-    print("3. REDUÇÃO AGREGADA DO WORKLOAD  (só queries com land de ganho medido)")
+    print("3. AGGREGATE WORKLOAD REDUCTION  (only queries with a measured-gain land)")
     print("=" * 78)
     porcel = defaultdict(lambda: defaultdict(lambda: {"base": [], "opt": []}))
     for r in medidos:
         s = porcel[r["_cod"]][r.get("query_hash")]
         s["base"].append(et(r)["original_ms"])
         s["opt"].append(et(r)["optimized_ms"])
-    print(f"  {'célula':9s} {'queries':>7s} {'baseline(s)':>12s} {'melhor(s)':>11s} {'redução':>9s}")
+    print(f"  {'cell':9s} {'queries':>7s} {'baseline(s)':>12s} {'best(s)':>11s} {'reduction':>9s}")
     agreg = {}
     for cod in sorted(porcel):
         qs = porcel[cod]
@@ -204,13 +204,13 @@ def main() -> None:
         agreg[cod] = {"queries": len(qs), "baseline_s": round(b, 2), "melhor_s": round(o, 2),
                       "reducao_pct": round(red, 1)}
         print(f"  {cod:9s} {len(qs):7d} {b:12.2f} {o:11.2f} {red:8.1f}%")
-    print("  ⚠️ `melhor` = a reescrita aceita MAIS RÁPIDA por query ⇒ é um TETO por célula,")
-    print("     não o que uma única execução entrega. Declarar como tal.")
+    print("  `best` = the FASTEST accepted rewrite per query ⇒ it is a CEILING per cell,")
+    print("     not what a single execution delivers. Declare it as such.")
 
-    # ── 4. BREAK-EVEN DE AMORTIZAÇÃO ──────────────────────────────────────────────────────────
-    # ceil(T_inferência / (T_baseline - T_reescrita)) = execuções repetidas para pagar o conselho.
+    # ── 4. AMORTIZATION BREAK-EVEN ──────────────────────────────────────────────────────────
+    # ceil(T_inference / (T_baseline - T_rewrite)) = repeated executions to pay for the advice.
     print("\n" + "=" * 78)
-    print("4. BREAK-EVEN DE AMORTIZAÇÃO  (execuções repetidas para pagar a inferência)")
+    print("4. AMORTIZATION BREAK-EVEN  (repeated executions to pay for the inference)")
     print("=" * 78)
     be_prod, be_tot = [], []
     for r in medidos:
@@ -219,30 +219,30 @@ def main() -> None:
         if poupa <= 0:
             continue
         tot = m.get("total_inference_ms") or r.get("inference_ms")
-        # ⛔ O labeler é instrumento NOSSO, não custo do utilizador ⇒ fora do número do produto.
+        # The labeler is OUR instrument, not a user cost ⇒ out of the product number.
         prod = (tot - (m.get("labeler_inference_ms") or 0)) if tot else None
         if prod:
             be_prod.append(math.ceil(prod / poupa))
         if tot:
             be_tot.append(math.ceil(tot / poupa))
-    for rot, xs in (("PRODUTO (FIND+WRITE, sem labeler)", be_prod),
-                    ("com o labeler incluído", be_tot)):
+    for rot, xs in (("PRODUCT (FIND+WRITE, no labeler)", be_prod),
+                    ("with the labeler included", be_tot)):
         if xs:
-            print(f"  {rot:36s} n={len(xs):3d}  mediana {st.median(xs):6.0f}x  "
+            print(f"  {rot:36s} n={len(xs):3d}  median {st.median(xs):6.0f}x  "
                   f"p25 {pct(xs,.25):5.0f}x · p75 {pct(xs,.75):6.0f}x  "
-                  f"mín {min(xs)}x · máx {max(xs)}x")
-    # ⚠️⚠️ MEDIDO 21/11: o labeler NÃO move a mediana (134x nos dois) — move só a cauda (p25 18 vs
-    #    21, máx 574k vs 724k). ⛔ Não escrever que "o labeler infla o break-even": os dados não
-    #    sustentam isso na tendência central. Excluí-lo continua correto por DEFINIÇÃO (é
-    #    instrumento nosso), não por tamanho do efeito. Reportar o efeito medido, não o presumido.
+                  f"min {min(xs)}x · max {max(xs)}x")
+    # MEASURED 21/11: the labeler does NOT move the median (134x in both) — it only moves the tail (p25 18 vs
+    #    21, max 574k vs 724k). Do not write that "the labeler inflates the break-even": the data do not
+    #    support that for the central tendency. Excluding it is still correct by DEFINITION (it is
+    #    our instrument), not by effect size. Report the measured effect, not the presumed one.
     if be_prod and be_tot:
         d = st.median(be_tot) - st.median(be_prod)
-        print(f"  ⚠️ efeito do labeler na mediana: {d:+.0f} execuções ⇒ "
-              + ("desprezável; excluí-lo é questão de DEFINIÇÃO, não de magnitude"
-                 if abs(d) < 5 else "material, usar a linha PRODUTO"))
-    # ⛔⛔ O BREAK-EVEN SÓ SIGNIFICA ALGO EM BASELINE >1s. Com baseline sub-segundo a poupança é de
-    #    milissegundos, e dividir ~90 s de inferência por 0,5 ms dá 574.457 execuções — número que
-    #    descreve a aritmética, não a engenharia. ⇒ É a linha abaixo que vai para o paper.
+        print(f"  effect of the labeler on the median: {d:+.0f} executions ⇒ "
+              + ("negligible; excluding it is a matter of DEFINITION, not of magnitude"
+                 if abs(d) < 5 else "material, use the PRODUCT line"))
+    # THE BREAK-EVEN ONLY MEANS SOMETHING FOR A BASELINE >1s. With a sub-second baseline the saving is
+    #    milliseconds, and dividing ~90 s of inference by 0.5 ms gives 574,457 executions — a number that
+    #    describes the arithmetic, not the engineering. ⇒ The line below is the one that goes into the paper.
     be_pesado = []
     for r in medidos:
         e, m = et(r), (r.get("metrics") or {})
@@ -251,11 +251,11 @@ def main() -> None:
         if poupa > 0 and tot and e["original_ms"] > 1000:
             be_pesado.append(math.ceil((tot - (m.get("labeler_inference_ms") or 0)) / poupa))
     if be_pesado:
-        print(f"\n  ⭐ SÓ baseline >1s (n={len(be_pesado)}): mediana {st.median(be_pesado):.0f}x · "
-              f"p25 {pct(be_pesado,.25):.0f}x · p75 {pct(be_pesado,.75):.0f}x · máx {max(be_pesado)}x")
-        print(f"     {100*sum(1 for x in be_pesado if x<=10)/len(be_pesado):.0f}% pagam-se em "
-              f"≤10 execuções · {100*sum(1 for x in be_pesado if x<=100)/len(be_pesado):.0f}% em ≤100")
-        print("     ⛔ é ESTA a linha a citar; a global é contaminada por baseline sub-segundo")
+        print(f"\n  baseline >1s ONLY (n={len(be_pesado)}): median {st.median(be_pesado):.0f}x · "
+              f"p25 {pct(be_pesado,.25):.0f}x · p75 {pct(be_pesado,.75):.0f}x · max {max(be_pesado)}x")
+        print(f"     {100*sum(1 for x in be_pesado if x<=10)/len(be_pesado):.0f}% pay for themselves in "
+              f"≤10 executions · {100*sum(1 for x in be_pesado if x<=100)/len(be_pesado):.0f}% in ≤100")
+        print("     THIS is the line to cite; the global one is contaminated by sub-second baselines")
 
     saida = {
         "runs_corpus": len(recs), "lands": len(lands),
@@ -278,7 +278,7 @@ def main() -> None:
 
     if a.latex:
         print("\n" + "=" * 78)
-        print("CORPO LaTeX (apêndice) — ⛔ conferir contra a saída acima antes de colar")
+        print("LaTeX BODY (appendix) — check against the output above before pasting")
         print("=" * 78)
         print(r"\textbf{Cell} & \textbf{Queries} & \textbf{Baseline (s)} & "
               r"\textbf{Best accepted (s)} & \textbf{Reduction} \\")

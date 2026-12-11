@@ -199,7 +199,7 @@ def unmask(text: str, mm: MaskMap) -> str:
     return out
 
 
-# ---- non-leak guarantee (peça c: prove the payload carries only structure) -----------------------
+# ---- non-leak guarantee (part c: prove the payload carries only structure) -----------------------
 
 def find_leaks(payload: str, mm: MaskMap) -> list[str]:
     """Return any REAL identifier/literal that still appears in the masked payload (should be empty).

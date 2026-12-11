@@ -91,7 +91,7 @@ def main():
     print(f"store      : {a.store}")
     print(f"pairs      : {len(pairs)} total · {len(done)} already measured · {len(todo)} to go")
     if missing:
-        print(f"⚠️  {len(missing)} query hashes are not on disk — those pairs cannot be measured: {missing}")
+        print(f"Warning: {len(missing)} query hashes are not on disk — those pairs cannot be measured: {missing}")
     if a.dry_run:
         by_idx = defaultdict(int)
         for k, _ in todo:
@@ -141,8 +141,8 @@ def main():
             json.dump(out, fh, indent=2)
         m, e = out["measured_read_benefit_pct"], out["estimated_benefit_pct_original"]
         print(f"[{i}/{len(todo)}] {qname:>5} {table}.{column} ({itype}) "
-              f"medido={m if m is None else round(m,1)}% estimado={e if e is None else round(e,1)}% "
-              f"{out['wall_s']}s" + (f" ERRO: {err}" if err else ""), flush=True)
+              f"measured={m if m is None else round(m,1)}% estimated={e if e is None else round(e,1)}% "
+              f"{out['wall_s']}s" + (f" ERROR: {err}" if err else ""), flush=True)
 
 
 if __name__ == "__main__":

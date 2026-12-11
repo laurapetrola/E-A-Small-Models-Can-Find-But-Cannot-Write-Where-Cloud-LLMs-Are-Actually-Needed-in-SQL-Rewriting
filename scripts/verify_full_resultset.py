@@ -1,33 +1,33 @@
 #!/usr/bin/env python3
-"""R2-D1 — EQUIVALÊNCIA NO RESULT-SET COMPLETO, sem o `LIMIT 100` do gate.
+"""R2-D1 — EQUIVALENCE ON THE COMPLETE RESULT SET, without the gate's `LIMIT 100`.
 
-⭐ O QUE ISTO RESPONDE. O revisor #2 pergunta: *e se o result-set divergir DEPOIS da linha 100?*
-   O gate de produção tem duas camadas (digest das 100 primeiras + cardinalidade total do
-   `EXPLAIN ANALYZE`), logo divergência de VOLUME já é apanhada. Resta UM furo: mesma cardinalidade,
-   valores diferentes depois da centésima. Este script mede exatamente esse furo.
+WHAT THIS ANSWERS. Reviewer #2 asks: *what if the result set diverges AFTER row 100?*
+   The production gate has two layers (digest of the first 100 rows + total cardinality from
+   `EXPLAIN ANALYZE`), so a VOLUME divergence is already caught. ONE hole remains: same cardinality,
+   different values after the hundredth row. This script measures exactly that hole.
 
-⛔⛔ O TRABALHO É PEQUENO, E ISSO É UM ACHADO — NÃO UM ATALHO. Das 19 queries com land nas cinco
-   células auditadas, 16 trazem `LIMIT 100` + `ORDER BY` na PRÓPRIA query (especificação TPC-DS) ⇒ o
-   result-set tem no máximo 100 linhas ⇒ NÃO EXISTE linha 101 e a amostra do gate já era o conjunto
-   completo. Só 2 queries não têm `LIMIT` próprio, e uma delas devolve 1 linha por construção.
-   ⇒ O teste substantivo são ~20 reescritas distintas, das quais 4 são a única query ilimitada.
-   Por isso o default de `--scope` é `nolimit`. ⛔ Não trocar para `all` sem motivo: re-executar 156
-   pares em SF20 para confirmar o que a forma da query já garante é gasto sem informação.
-   Detalhe e as frases para o paper em
+THE WORKLOAD IS SMALL, AND THAT IS A FINDING — NOT A SHORTCUT. Of the 19 queries with a land in the five
+   audited cells, 16 carry `LIMIT 100` + `ORDER BY` in the query ITSELF (TPC-DS specification) ⇒ the
+   result set has at most 100 rows ⇒ there is NO row 101 and the gate's sample was already the complete
+   set. Only 2 queries have no `LIMIT` of their own, and one of them returns 1 row by construction.
+   ⇒ The substantive test is ~20 distinct rewrites, of which 4 are the only unlimited query.
+   That is why the default of `--scope` is `nolimit`. Do not switch to `all` without a reason: re-running 156
+   pairs at SF20 to confirm what the shape of the query already guarantees is spending with no information.
+   Details and the sentences for the paper in
    documentation/article/experimentation_article/corrections/correction.md
 
-⚠️ DIVERGÊNCIA DE DIGEST NÃO É PROVA DE NÃO-EQUIVALÊNCIA. `(t.*)::text` renderiza tipos: `numeric`
-   e `double precision` com o mesmo valor saem como `1.50` e `1.5`. Por isso cada divergência guarda
-   uma AMOSTRA das linhas para adjudicação MANUAL. ⛔ Nunca reportar o número bruto de divergências
-   como "reescritas não-equivalentes" sem olhar a amostra.
+A DIGEST DIVERGENCE IS NOT PROOF OF NON-EQUIVALENCE. `(t.*)::text` renders types: `numeric`
+   and `double precision` with the same value come out as `1.50` and `1.5`. That is why each divergence keeps
+   a SAMPLE of the rows for MANUAL adjudication. Never report the raw number of divergences
+   as "non-equivalent rewrites" without looking at the sample.
 
-⚠️ ORDEM TOTAL COM `COLLATE "C"`. O grupo A corre em SF20 e o B em SF1 — instâncias DIFERENTES. Sem
-   `COLLATE "C"` a collation default pode divergir entre elas e produzir divergência FALSA.
+TOTAL ORDER WITH `COLLATE "C"`. Group A runs at SF20 and B at SF1 — DIFFERENT instances. Without
+   `COLLATE "C"` the default collation may differ between them and produce a FALSE divergence.
 
-Uso:
+Usage:
     .venv/bin/python scripts/verify_full_resultset.py --dry-run
     .venv/bin/python scripts/verify_full_resultset.py --group A --yes
-    .venv/bin/python scripts/verify_full_resultset.py --group B --yes     # exige VERIFY_DB_URI != DB_URI
+    .venv/bin/python scripts/verify_full_resultset.py --group B --yes     # requires VERIFY_DB_URI != DB_URI
 """
 from __future__ import annotations
 
@@ -43,8 +43,8 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# As CINCO células da auditoria de aderência (= os 161 lands citados na §4.4 do paper).
-# ⛔ Não é o corpus: o corpus tem 487 lands em 28 células. Se alargar, declarar no paper.
+# The FIVE cells of the adherence audit (= the 161 lands cited in §4.4 of the paper).
+# This is not the corpus: the corpus has 487 lands in 28 cells. If you widen it, declare it in the paper.
 CELULAS = {
     "p1cloud_llama_flash": "P1-1a",
     "p1cloud_mistral_flash": "P1-1b",
@@ -53,8 +53,8 @@ CELULAS = {
     "p1_qwen_aided_local_schemalink": "SL1",
 }
 
-# ⭐ O digest tem de ser calculado DENTRO do banco: em SF20 o conjunto completo são milhões de
-#    linhas, e trazê-las para Python mede a rede, não o banco.
+# The digest must be computed INSIDE the database: at SF20 the complete set is millions of
+#    rows, and bringing them into Python measures the network, not the database.
 SQL_DIGEST = """
 SELECT count(*) AS n,
        md5(coalesce(string_agg(linha, E'\\n' ORDER BY linha COLLATE "C"), '')) AS digest
@@ -76,13 +76,13 @@ def h(sql: str | None) -> str:
 
 
 def classe_limite(sql: str | None) -> str:
-    """Como a query ORIGINAL se comporta quanto a `LIMIT` — decide se o teste tem sentido.
+    """How the ORIGINAL query behaves with respect to `LIMIT` — decides whether the test makes sense.
 
-    `lim_ord`    → `LIMIT n` com `ORDER BY` antes: result-set <= n linhas, determinístico.
-                   ⛔ Nada existe depois da linha 100: o teste é VACUOSO.
-    `lim_noord`  → `LIMIT n` sem `ORDER BY`: a própria query é não-determinística (quais n linhas
-                   é escolha do plano) ⇒ equivalência a nível de SQL mal-definida. ⚠️ Declarar.
-    `nolimit`    → sem `LIMIT` próprio ⇒ o único caso em que pode haver linha 101. ⭐ O teste real.
+    `lim_ord`    → `LIMIT n` preceded by `ORDER BY`: result set <= n rows, deterministic.
+                   Nothing exists after row 100: the test is VACUOUS.
+    `lim_noord`  → `LIMIT n` without `ORDER BY`: the query itself is non-deterministic (which n rows
+                   is up to the plan) ⇒ SQL-level equivalence is ill-defined. Declare it.
+    `nolimit`    → no `LIMIT` of its own ⇒ the only case in which there can be a row 101. The real test.
     """
     s = norm(sql).rstrip(";").strip()
     m = re.search(r"\blimit\s+(\d+)\s*$", s)
@@ -92,10 +92,10 @@ def classe_limite(sql: str | None) -> str:
 
 
 def carregar() -> list[dict]:
-    """Os lands das cinco células, deduplicados por (query, SQL reescrito normalizado).
+    """The lands of the five cells, deduplicated by (query, normalized rewritten SQL).
 
-    ⚠️ Deduplicar importa: há 5 pares cujo SQL reescrito é idêntico a outro ⇒ 161 runs são 156
-    reescritas distintas. Re-executar os 161 repetiria trabalho sem informação nova."""
+    Deduplicating matters: there are 5 pairs whose rewritten SQL is identical to another ⇒ 161 runs are 156
+    distinct rewrites. Re-running the 161 would repeat work with no new information."""
     vistos: dict[tuple, dict] = {}
     for store, cod in CELULAS.items():
         for f in sorted(glob.glob(f".cache/suggestions_{store}/*.json")):
@@ -119,8 +119,8 @@ def carregar() -> list[dict]:
                 "store": store,
                 "query_hash": r.get("query_hash"),
                 "classe": classe_limite(orig),
-                # ⭐ Sem baseline em escala cheia (a original estourou) ⇒ grupo B ⇒ adjudicar em SF1,
-                #    onde a original COMPLETA. É o caminho que executor.py:512 já usa.
+                # No full-scale baseline (the original blew up) ⇒ group B ⇒ adjudicate at SF1,
+                #    where the original COMPLETES. This is the path executor.py:512 already uses.
                 "grupo": "B" if et.get("original_floor_ms") else "A",
                 "float_sensitive": bool(r.get("float_sensitive_sf1_only")),
                 "raw_sql": orig,
@@ -131,40 +131,40 @@ def carregar() -> list[dict]:
 
 
 def preflight(uri: str, grupo: str, verify_uri: str | None) -> None:
-    """⛔⛔ A GUARDA DE MATRIZ. Correr a célula errada é o modo de falha mais caro deste projeto:
-    o resultado SAI, parece válido, e está medido contra o banco errado. Aqui recusamos cedo."""
+    """THE MATRIX GUARD. Running the wrong cell is the most expensive failure mode of this project:
+    the result COMES OUT, looks valid, and is measured against the wrong database. Here we refuse early."""
     from sqlalchemy import create_engine, text
 
     if grupo == "B":
         if not verify_uri:
-            sys.exit("⛔ grupo B exige VERIFY_DB_URI no .env (a instância SF1).")
+            sys.exit("group B requires VERIFY_DB_URI in .env (the SF1 instance).")
         if verify_uri.strip() == (os.getenv("DB_URI") or "").strip():
             sys.exit(
-                "⛔ VERIFY_DB_URI == DB_URI. O 'fallback SF1' apontaria para a MESMA instância,\n"
-                "   e o grupo B (original em timeout) não teria onde completar. Corrija o .env."
+                "VERIFY_DB_URI == DB_URI. The 'SF1 fallback' would point to the SAME instance,\n"
+                "   and group B (original in timeout) would have nowhere to complete. Fix the .env."
             )
     try:
         eng = create_engine(uri, pool_pre_ping=True)
         conn_ctx = eng.connect()
     except Exception as e:
-        # ⚠️ Banco em pé é pré-requisito, não detalhe: os contêineres TPC-DS vivem FORA deste repo
-        # (`find -iname "*docker*"` aqui = vazio). Mensagem curta em vez de traceback.
+        # A running database is a prerequisite, not a detail: the TPC-DS containers live OUTSIDE this repo
+        # (`find -iname "*docker*"` here = empty). A short message instead of a traceback.
         alvo = re.sub(r"(://[^:]*:)[^@]*@", r"\1***@", uri)
-        sys.exit(f"⛔ não consegui ligar a {alvo}\n   {str(e).splitlines()[0][:160]}\n"
-                 "   Suba o contêiner TPC-DS SF20 e confira DB_URI no .env.")
+        sys.exit(f"could not connect to {alvo}\n   {str(e).splitlines()[0][:160]}\n"
+                 "   Bring up the TPC-DS SF20 container and check DB_URI in .env.")
     with conn_ctx as c:
         db = c.execute(text("select current_database()")).scalar()
-        # TPC-DS tem `store_sales`; o IMDb/JOB não. As 5 células são 100% TPC-DS ⇒ se não houver
-        # `store_sales`, o .env está apontado para outro workload.
+        # TPC-DS has `store_sales`; IMDb/JOB does not. The 5 cells are 100% TPC-DS ⇒ if there is no
+        # `store_sales`, the .env is pointing at another workload.
         tpcds = c.execute(text("select to_regclass('store_sales') is not null")).scalar()
-        print(f"  banco={db}  store_sales={'sim' if tpcds else 'NAO'}")
+        print(f"  database={db}  store_sales={'yes' if tpcds else 'NO'}")
         if not tpcds:
             sys.exit(
-                "⛔ `store_sales` não existe neste banco ⇒ não é TPC-DS.\n"
-                "   As 5 células auditadas são 100% TPC-DS/PostgreSQL. Verifique DB_URI/DB_TYPE."
+                "`store_sales` does not exist in this database ⇒ it is not TPC-DS.\n"
+                "   The 5 audited cells are 100% TPC-DS/PostgreSQL. Check DB_URI/DB_TYPE."
             )
-        # ⚠️ Sem ANALYZE fresco o planner fica flat, a original trava e o resultado é lixo —
-        # falha SILENCIOSA que já custou um dia neste projeto. Avisar, não adivinhar.
+        # Without a fresh ANALYZE the planner goes flat, the original stalls and the result is garbage —
+        # a SILENT failure that has already cost a day on this project. Warn, do not guess.
         vazio = c.execute(
             text(
                 "select count(*) from pg_stats s join pg_class r on r.relname=s.tablename "
@@ -172,15 +172,15 @@ def preflight(uri: str, grupo: str, verify_uri: str | None) -> None:
             )
         ).scalar()
         if not vazio:
-            print("  ⚠️ `store_sales` SEM estatísticas ⇒ corra scripts/analyze_dbs.py ANTES.")
+            print("  `store_sales` has NO statistics ⇒ run scripts/analyze_dbs.py FIRST.")
 
 
 def digest(eng, sql: str, budget_s: int) -> tuple[int | None, str | None, str | None]:
-    """⛔⛔ CONEXÃO PRÓPRIA POR LADO, não uma partilhada. Se a ORIGINAL estoura o
-    `statement_timeout`, o PostgreSQL aborta a transação e TODO comando seguinte devolve
-    `InFailedSqlTransaction` — a reescrita herdava o erro da original e ficava impossível saber se
-    ELA teria completado. Mordeu no par 1aaf0913/P1-1c (21/11): original em timeout ⇒ reescrita
-    reportada como erro sem nunca ter sido executada."""
+    """OWN CONNECTION PER SIDE, not a shared one. If the ORIGINAL blows past the
+    `statement_timeout`, PostgreSQL aborts the transaction and EVERY following command returns
+    `InFailedSqlTransaction` — the rewrite inherited the original's error and it became impossible to know whether
+    IT would have completed. It bit on pair 1aaf0913/P1-1c (21/11): original in timeout ⇒ rewrite
+    reported as an error without ever having been executed."""
     from sqlalchemy import text
 
     inner = (sql or "").strip().rstrip(";").strip()
@@ -194,7 +194,7 @@ def digest(eng, sql: str, budget_s: int) -> tuple[int | None, str | None, str | 
 
 
 def amostra(eng, sql: str, off: int, lim: int, budget_s: int) -> list[str]:
-    """⛔ Também com conexão própria, pelo mesmo motivo do `digest`."""
+    """Also with its own connection, for the same reason as `digest`."""
     from sqlalchemy import text
 
     inner = (sql or "").strip().rstrip(";").strip()
@@ -209,15 +209,15 @@ def amostra(eng, sql: str, off: int, lim: int, budget_s: int) -> list[str]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--group", choices=["A", "B"], default="A",
-                    help="A = baseline SF20 medido (corre em DB_URI) · B = original em timeout (SF1, VERIFY_DB_URI)")
+                    help="A = measured SF20 baseline (runs on DB_URI) · B = original in timeout (SF1, VERIFY_DB_URI)")
     ap.add_argument("--scope", choices=["nolimit", "all"], default="nolimit",
-                    help="nolimit (default) = só as queries SEM `LIMIT` próprio, o único teste com "
-                         "informação · all = os 156 pares, inclusive os vacuosos")
-    ap.add_argument("--budget", type=int, default=1800, help="statement_timeout por lado, em segundos")
+                    help="nolimit (default) = only the queries WITHOUT their own `LIMIT`, the only test with "
+                         "information · all = the 156 pairs, including the vacuous ones")
+    ap.add_argument("--budget", type=int, default=1800, help="statement_timeout per side, in seconds")
     ap.add_argument("--out", default=".cache/_r2d1_full_resultset.json")
-    ap.add_argument("--limit", type=int, help="corre só os N primeiros pares (piloto)")
-    ap.add_argument("--dry-run", action="store_true", help="mostra o plano e sai, sem tocar no banco")
-    ap.add_argument("--yes", action="store_true", help="confirma a execução após o preflight")
+    ap.add_argument("--limit", type=int, help="runs only the first N pairs (pilot)")
+    ap.add_argument("--dry-run", action="store_true", help="shows the plan and exits, without touching the database")
+    ap.add_argument("--yes", action="store_true", help="confirms the execution after the preflight")
     a = ap.parse_args()
 
     pares = carregar()
@@ -225,11 +225,11 @@ def main() -> None:
     for p in pares:
         por_classe[p["classe"]] += 1
 
-    print("=== INVENTÁRIO (as 5 células da auditoria de aderência) ===")
-    print(f"  pares distintos: {len(pares)}  (runs: {sum(p['runs'] for p in pares)})")
-    for k, rotulo in (("lim_ord", "LIMIT+ORDER BY → VACUOSO"),
-                      ("lim_noord", "LIMIT sem ORDER BY → mal-definido"),
-                      ("nolimit", "sem LIMIT → O TESTE REAL")):
+    print("=== INVENTORY (the 5 cells of the adherence audit) ===")
+    print(f"  distinct pairs: {len(pares)}  (runs: {sum(p['runs'] for p in pares)})")
+    for k, rotulo in (("lim_ord", "LIMIT+ORDER BY → VACUOUS"),
+                      ("lim_noord", "LIMIT without ORDER BY → ill-defined"),
+                      ("nolimit", "no LIMIT → THE REAL TEST")):
         print(f"    {por_classe[k]:3d}  {rotulo}")
 
     fila = [p for p in pares if p["grupo"] == a.group]
@@ -247,15 +247,15 @@ def main() -> None:
             feitos = {}
     fila = [p for p in fila if p["par_id"] not in feitos]
 
-    print(f"\n=== FILA: grupo {a.group} · escopo {a.scope} ===")
-    print(f"  a correr: {len(fila)}   (já feitos e retomados: {len(feitos)})")
+    print(f"\n=== QUEUE: group {a.group} · scope {a.scope} ===")
+    print(f"  to run: {len(fila)}   (already done and resumed: {len(feitos)})")
     if a.group == "B":
-        print("  ⚠️ grupo B = equivalência em SF1, NÃO em escala cheia. Declarar à parte no paper.")
+        print("  group B = equivalence at SF1, NOT at full scale. Declare it separately in the paper.")
     nf = sum(1 for p in fila if p["float_sensitive"])
     if nf:
-        print(f"  ⚠️ {nf} destes têm float_sensitive_sf1_only (#17) ⇒ land PROVISIONAL. Contar à parte.")
+        print(f"  {nf} of these have float_sensitive_sf1_only (#17) ⇒ PROVISIONAL land. Count separately.")
     if not fila:
-        print("  nada a fazer.")
+        print("  nothing to do.")
         return
     if a.dry_run:
         for p in fila:
@@ -264,21 +264,21 @@ def main() -> None:
 
     uri = os.getenv("VERIFY_DB_URI") if a.group == "B" else os.getenv("DB_URI")
     if not uri:
-        sys.exit("⛔ falta DB_URI (ou VERIFY_DB_URI para o grupo B) no ambiente.")
+        sys.exit("missing DB_URI (or VERIFY_DB_URI for group B) in the environment.")
     print("\n=== PREFLIGHT ===")
     preflight(uri, a.group, os.getenv("VERIFY_DB_URI"))
     if not a.yes:
-        sys.exit("\n⛔ passe --yes para executar (o preflight passou).")
+        sys.exit("\npass --yes to execute (the preflight passed).")
 
     from sqlalchemy import create_engine
 
     eng = create_engine(uri, pool_pre_ping=True)
     res = list(feitos.values())
-    print(f"\n=== A CORRER {len(fila)} pares (budget {a.budget}s por lado) ===")
+    print(f"\n=== RUNNING {len(fila)} pairs (budget {a.budget}s per side) ===")
     for i, p in enumerate(fila, 1):
         t0 = time.time()
-        # ⛔ Sem conexão partilhada aqui: `digest` e `amostra` abrem a sua. Ver o comentário em
-        #    `digest` — a original em timeout abortava a transação e contaminava a reescrita.
+        # No shared connection here: `digest` and `amostra` open their own. See the comment in
+        #    `digest` — the original in timeout aborted the transaction and contaminated the rewrite.
         n_o, d_o, e_o = digest(eng, p["raw_sql"], a.budget)
         n_n, d_n, e_n = digest(eng, p["optimized_sql"], a.budget)
         if e_o or e_n:
@@ -288,8 +288,8 @@ def main() -> None:
             veredito = "cardinalidade_difere"
             div = []
         elif d_o != d_n:
-            # ⚠️ Pode ser FORMATAÇÃO (numeric vs float). Guardar amostra ALÉM da linha 100 —
-            # é ali que vive a pergunta do revisor — para adjudicação MANUAL.
+            # It may be FORMATTING (numeric vs float). Keep a sample BEYOND row 100 —
+            # that is where the reviewer's question lives — for MANUAL adjudication.
             veredito = "digest_difere"
             div = [{"original": o, "reescrita": r}
                    for o, r in zip(amostra(eng, p["raw_sql"], 100, 10, a.budget),
@@ -304,19 +304,19 @@ def main() -> None:
                "erro_original": e_o, "erro_reescrita": e_n,
                "amostra_divergente": div, "segundos": round(time.time() - t0, 1)}
         res.append(p2)
-        json.dump(res, open(a.out, "w"), indent=1, ensure_ascii=False)  # grava a cada par: retomável
+        json.dump(res, open(a.out, "w"), indent=1, ensure_ascii=False)  # writes after each pair: resumable
         print(f"  [{i}/{len(fila)}] {p['par_id']} {p['celula']:6s} {veredito:22s} "
               f"n={n_o}/{n_n}  {p2['segundos']}s")
 
-    print(f"\n=== RESUMO ({a.out}) ===")
+    print(f"\n=== SUMMARY ({a.out}) ===")
     tot = defaultdict(int)
     for r in res:
         tot[r["veredito"]] += 1
     for k, v in sorted(tot.items(), key=lambda x: -x[1]):
         print(f"  {v:4d}  {k}")
     if tot["digest_difere"] or tot["cardinalidade_difere"]:
-        print("\n⛔ NÃO reportar estes como 'não-equivalentes' sem olhar `amostra_divergente`:")
-        print("   `numeric` e `double precision` com o mesmo valor renderizam diferente em ::text.")
+        print("\nDo NOT report these as 'non-equivalent' without looking at `amostra_divergente`:")
+        print("   `numeric` and `double precision` with the same value render differently in ::text.")
 
 
 if __name__ == "__main__":

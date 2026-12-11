@@ -1,8 +1,8 @@
-"""R2-D4 (2026-12-08) — janela do escritor LOCAL opt-in + telemetria POR CHAMADA.
+"""R2-D4 (2026-12-08) — opt-in LOCAL writer window + PER-CALL telemetry.
 
-Garante: (1) sem as variáveis, nada muda (células antigas herdam o default do Ollama); (2) com elas, o
-`num_ctx`/`num_predict` vai de facto nas opções do Ollama; (3) cada chamada do writer grava
-`prompt_eval_count`, `eval_count` e `done_reason`, acumulando através dos retries."""
+Ensures: (1) without the variables, nothing changes (old cells inherit the Ollama default); (2) with them,
+`num_ctx`/`num_predict` actually goes into the Ollama options; (3) each writer call records
+`prompt_eval_count`, `eval_count` and `done_reason`, accumulating across retries."""
 from src.pipeline.nodes import corrector as corr
 
 
@@ -49,7 +49,7 @@ def test_per_call_log_accumulates(monkeypatch):
              "corrector_attempts": 0, "attempt_history": [], "writer_calls": 1, "writer_call_log": prev}
     out = corr.corrector(state)
     log = out["writer_call_log"]
-    assert len(log) == 2 and log[0] == prev[0]                      # acumula através dos retries
+    assert len(log) == 2 and log[0] == prev[0]                      # accumulates across retries
     assert (log[1]["prompt_eval_count"], log[1]["eval_count"], log[1]["done_reason"]) == (1500, 9000, "length")
-    assert (log[1]["num_ctx"], log[1]["num_predict"]) == (16384, 12288)    # janela efetiva por chamada
+    assert (log[1]["num_ctx"], log[1]["num_predict"]) == (16384, 12288)    # effective window per call
     assert out["writer_calls"] == 2 and len(log) == out["writer_calls"]

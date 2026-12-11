@@ -1,8 +1,8 @@
-"""06/12 (Passo 3B, SQLStorm): um FIND que estoura ARCHITECT_TIMEOUT_S tem de CONTAR como tentativa.
+"""06/12 (Step 3B, SQLStorm): a FIND that blows past ARCHITECT_TIMEOUT_S must COUNT as an attempt.
 
-Antes, no modo 2-agentes, o estouro deixava `strategy_out=None` ⇒ `strategy_attempts` não subia mas
-`corrector_attempts` voltava a 0 ⇒ ciclo architect → corretor → executor sem limite (a `ss_25074 run1`
-girou ~11 h). Estes testes simulam o ciclo com o roteamento REAL do grafo e o FIND a estourar SEMPRE.
+Before, in 2-agent mode, the blow-up left `strategy_out=None` ⇒ `strategy_attempts` did not go up but
+`corrector_attempts` went back to 0 ⇒ architect → corrector → executor cycle without limit (`ss_25074 run1`
+spun for ~11 h). These tests simulate the cycle with the graph's REAL routing and the FIND ALWAYS blowing up.
 """
 import src.pipeline.graph as G
 from src.pipeline.nodes.architect import _strategy_counters, MAX_REFLECTION_ITERATIONS
@@ -10,7 +10,7 @@ from src.pipeline.nodes.architect import _strategy_counters, MAX_REFLECTION_ITER
 
 def test_timeout_counts_as_strategy_attempt():
     st = {"strategy_attempts": 1, "corrector_attempts": 2}
-    out = _strategy_counters(st, "two_agent_strategy")     # passe do FIND, com ou sem estratégia
+    out = _strategy_counters(st, "two_agent_strategy")     # FIND pass, with or without a strategy
     assert out == {"strategy_attempts": 2, "corrector_attempts": 0}
 
 
@@ -20,7 +20,7 @@ def test_non_strategy_trigger_keeps_counters():
 
 
 def _simular_2agentes(monkeypatch, executor_out):
-    """architect (estoura sempre) → corrector (repara) → executor (`executor_out`) → rota real."""
+    """architect (always blows up) → corrector (repairs) → executor (`executor_out`) → real route."""
     monkeypatch.setattr(G, "two_agent_mode", lambda: True)
     monkeypatch.setattr(G, "_discovery_mode", lambda: False)
     st = {"strategy_attempts": 0, "corrector_attempts": 0}
@@ -39,11 +39,11 @@ def _simular_2agentes(monkeypatch, executor_out):
             no = G._route_after_executor(st)
         else:
             return passes_find
-    raise AssertionError("o ciclo não terminou em 200 passos — SEM LIMITE")
+    raise AssertionError("the cycle did not end in 200 steps — NO LIMIT")
 
 
 def test_two_agent_loop_terminates_on_no_gain(monkeypatch):
-    # o caso da ss_25074: a reparação passa o S=1 mas sem ganho ⇒ retry_hint ⇒ volta ao architect
+    # the ss_25074 case: the repair passes S=1 but with no gain ⇒ retry_hint ⇒ back to the architect
     passes = _simular_2agentes(monkeypatch, {"reflection_errors": [], "retry_hint": "no gain"})
     assert passes == G.MAX_STRATEGY_ATTEMPTS
 
@@ -54,7 +54,7 @@ def test_two_agent_loop_terminates_on_errors(monkeypatch):
 
 
 def test_raw_loop_terminates_when_find_always_times_out(monkeypatch):
-    """Raw: o estouro dá SQL nulo ⇒ o executor devolve 'architect timed out' ⇒ consome uma reflexão."""
+    """Raw: the blow-up yields null SQL ⇒ the executor returns 'architect timed out' ⇒ consumes one reflection."""
     monkeypatch.setattr(G, "two_agent_mode", lambda: False)
     monkeypatch.setattr(G, "_discovery_mode", lambda: False)
     monkeypatch.setattr(G, "corrector_enabled", lambda: False)
@@ -64,7 +64,7 @@ def test_raw_loop_terminates_when_find_always_times_out(monkeypatch):
     for _ in range(200):
         if no == "architect":
             passes += 1
-            # architect.py: reflection_iterations + (1 if reflection_errors) — os erros do passe anterior
+            # architect.py: reflection_iterations + (1 if reflection_errors) — the errors of the previous pass
             st["reflection_iterations"] += 1 if st["reflection_errors"] else 0
             st.update(optimized_sql=None, architect_timed_out=True, retry_hint=None)
             no = G._route_after_architect(st)
@@ -74,5 +74,5 @@ def test_raw_loop_terminates_when_find_always_times_out(monkeypatch):
         else:
             break
     else:
-        raise AssertionError("raw: ciclo sem limite")
+        raise AssertionError("raw: cycle without limit")
     assert passes == MAX_REFLECTION_ITERATIONS + 1

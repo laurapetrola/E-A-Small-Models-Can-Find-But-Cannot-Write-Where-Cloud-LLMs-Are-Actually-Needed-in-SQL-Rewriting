@@ -3,13 +3,13 @@ import json
 import os
 from datetime import datetime
 
-# raw (unaided) = default `.cache/suggestions` (intacto). O pipeline AIDED (find-tips + coder) seta
-# SUGGESTION_STORE_DIR (ex.: .cache/suggestions_aided) → braços separados, sem mistura. RUN_ARM rotula o record.
+# raw (unaided) = default `.cache/suggestions` (untouched). The AIDED pipeline (find-tips + coder) sets
+# SUGGESTION_STORE_DIR (e.g. .cache/suggestions_aided) → separate arms, no mixing. RUN_ARM labels the record.
 STORE_DIR = os.getenv("SUGGESTION_STORE_DIR", ".cache/suggestions")
-# Rolling-buffer cap (aplicado a suggestions E index). ERA 500 → evictava dados de MEDIÇÃO: rodar as
-# rodadas de MySQL (5×63) empurrou pra fora a célula qwen/PG (63→1 record). Num paper de medição cada run
-# é dado — subido pra 100k (efetivamente sem eviction; JSONs são pequenos, a matriz toda ~10-15k). Env-tunável.
-# ⚠️ NÃO recupera o que já foi apagado (só previne perda daqui pra frente); os raw_21q.md condensados são o registro.
+# Rolling-buffer cap (applied to suggestions AND index). It WAS 500 → it evicted MEASUREMENT data: running the
+# MySQL rounds (5×63) pushed out the qwen/PG cell (63→1 record). In a measurement paper every run
+# is data — raised to 100k (effectively no eviction; JSONs are small, the whole matrix ~10-15k). Env-tunable.
+# Does NOT recover what was already deleted (it only prevents loss from now on); the condensed raw_21q.md files are the record.
 MAX_RECORDS = int(os.getenv("SUGGESTION_STORE_MAX_RECORDS", "100000"))
 
 
@@ -57,7 +57,7 @@ def save_run(
         "suggestions": suggestions,
         "improvement_pct": improvement_pct,
         "model": model,
-        "arm": os.getenv("RUN_ARM", "raw"),  # BRAÇO: raw (unaided) vs aided (find-tips + coder). Record sem o campo = raw (legado).
+        "arm": os.getenv("RUN_ARM", "raw"),  # ARM: raw (unaided) vs aided (find-tips + coder). Record without the field = raw (legacy).
         "outcome": outcome,
         "used_fallback": used_fallback,
         "inference_ms": inference_ms,  # TOTAL LLM inference for the run (generation + index advisor + labeler)
@@ -65,10 +65,10 @@ def save_run(
         "apply_mode": bool(rules_in_prompt),  # was this an APPLICATION-mode (rule-guided) run vs neutral discovery?
         "db_type": db_type or None,  # ENGINE tag: the same query shares a query_hash across PG/MySQL — this separates them
         "scale_divergence": scale_divergence,  # RETIRED accept path — always False now (kept for schema back-compat)
-        # ── R2-D1 / R2-D2 / R2-R2(c) (revisão EDBT 2027) ─────────────────────────────────────────
-        # ⭐ Traces da v1 NÃO têm estes campos ⇒ ausência = `prefix_100` (o gate da submissão). Por
-        #    isso a chave `verification_mode` só aparece nos traces NOVOS e nunca os confunde.
-        # ⛔ Nunca reescrever os traces antigos para "completar" o campo: eles são a medição da v1.
+        # ── R2-D1 / R2-D2 / R2-R2(c) (EDBT 2027 revision) ─────────────────────────────────────────
+        # v1 traces do NOT have these fields ⇒ absence = `prefix_100` (the submission gate). That is
+        #    why the `verification_mode` key only appears in the NEW traces and never confuses them.
+        # Never rewrite the old traces to "complete" the field: they are the v1 measurement.
         **{k: v for k, v in (verification_meta or {}).items()},
         "float_sensitive_sf1_only": float_sensitive_sf1_only,  # PROVISIONAL land: S=1 only on SF1 + `>avg/sum`
         # threshold → scale-fragile equivalence (full-scale unconfirmed); cross-engine/full-scale adjudicates. #17
@@ -83,7 +83,7 @@ def save_run(
         "optimized_sql": optimized_sql,  # the VALID rewrite (only on rewrite_correct) — worked example for human formalization
         # reached_sql: the model's BEST attempt that reached the technique — the VALID rewrite when it landed,
         # else the furthest-developed BOTCHED attempt that at least PARSES (a syntax-garbage attempt → None).
-        # This is the EVIDENCE of a reach: the teachable gate (degrau 1) uses it to tell a genuine reach
+        # This is the EVIDENCE of a reach: the teachable gate (rung 1) uses it to tell a genuine reach
         # (deepseek's FILTER consolidation that botched) from a weak model's HALLUCINATED label on broken SQL.
         "reached_sql": reached_sql,
         # The model's chain-of-thought (<think>) — EVIDENCE the FIND is reasoned, not guessed; kept for
@@ -96,16 +96,16 @@ def save_run(
         #   errors  — the rejection reasons WHEN it erred (syntax/Cartesian/non-equivalence/timeout); [] when it landed.
         "metrics": metrics,
         "errors": errors or [],
-        # 2-AGENTES: a ESTRATÉGIA NL do architect (o FIND) — gravada mesmo no b→b → permite replay offline
-        # (cloud-writer na MESMA estratégia). `writer` = QUEM escreveu o SQL aprovado (local:<m>|cloud:<m>).
+        # 2-AGENT: the architect's NL STRATEGY (the FIND) — recorded even on b→b → enables offline replay
+        # (cloud writer on the SAME strategy). `writer` = WHO wrote the approved SQL (local:<m>|cloud:<m>).
         "strategy": strategy,
         "writer": writer,
-        # 2-AGENTES: quantas ESTRATÉGIAS DIFERENTES o architect tentou (o Loop 2 = re-estratégia no no-gain).
-        # 1 = um passe; >1 = re-estrategiou N-1× antes de landar/esgotar→índice. O store era CEGO a isso (o
-        # stream mostrava, o record não) → sem esse campo o engajamento do Loop 2 é não-medível.
+        # 2-AGENT: how many DIFFERENT STRATEGIES the architect tried (Loop 2 = re-strategy on no-gain).
+        # 1 = one pass; >1 = re-strategized N-1× before landing/exhausting→index. The store was BLIND to this (the
+        # stream showed it, the record did not) → without this field Loop 2 engagement is unmeasurable.
         "strategy_attempts": strategy_attempts,
-        # ADERÊNCIA (WRITER_ADHERENCE_CHECK): o writer aplicou a técnica da estratégia do architect? juiz LLM
-        # local independente — {verdict: adherent|deviated|unclear}. Protege a atribuição FIND-qwen/WRITE-cloud.
+        # ADHERENCE (WRITER_ADHERENCE_CHECK): did the writer apply the technique of the architect's strategy? independent
+        # local LLM judge — {verdict: adherent|deviated|unclear}. Protects the FIND-qwen/WRITE-cloud attribution.
         "adherence": adherence,
         # The ORIGINAL is kept whenever there is a reach to compare against (landed OR botched), so the
         # before→after pair exists for the formalizer AND _genuine_reach can diff reached_sql vs raw_sql.
@@ -123,7 +123,7 @@ def save_run(
         os.remove(old)
 
 
-STORE_DIR_INDEX = os.getenv("INDEX_SUGGESTION_STORE_DIR", ".cache/index_suggestions")  # mesmo esquema raw/aided
+STORE_DIR_INDEX = os.getenv("INDEX_SUGGESTION_STORE_DIR", ".cache/index_suggestions")  # same raw/aided scheme
 
 
 def save_index_run(
@@ -149,7 +149,7 @@ def save_index_run(
         "timestamp": datetime.now().isoformat(),
         "query_hash": _query_hash(raw_sql),
         "model": model,
-        "arm": os.getenv("RUN_ARM", "raw"),  # BRAÇO: raw vs aided (espelha save_run)
+        "arm": os.getenv("RUN_ARM", "raw"),  # ARM: raw vs aided (mirrors save_run)
         "db_type": db_type or None,
         "rewrite_hints": rewrite_hints or [],  # causal "why" from the executor (e.g. "LIKE → GIN")
         "workload_aware": workload_aware,      # generation FORM: True = workload was in the prompt; False = per-query (target-only)
@@ -205,9 +205,9 @@ def save_index_run(
 
 
 def run_dates(store_dir: str | None = None, model_prefix: str | None = None) -> dict:
-    """A DATA REAL em que uma célula rodou — min/max das `timestamp` dos registros (+ contagem). Pro
-    cabeçalho dos docs (staleness à primeira vista: o doc MySQL de 11/jul suspeito teria sido óbvio).
-    Filtra por prefixo de model se dado. Retorna {"first","last","n"} (datas YYYY-MM-DD) ou n=0."""
+    """The REAL DATE on which a cell ran — min/max of the records' `timestamp` (+ count). For the
+    docs header (staleness at a glance: the suspicious 11/Jul MySQL doc would have been obvious).
+    Filters by model prefix if given. Returns {"first","last","n"} (YYYY-MM-DD dates) or n=0."""
     d = store_dir or STORE_DIR
     ts: list[str] = []
     if os.path.isdir(d):

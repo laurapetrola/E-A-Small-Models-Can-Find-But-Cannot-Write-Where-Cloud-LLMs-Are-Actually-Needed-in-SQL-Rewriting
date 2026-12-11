@@ -55,7 +55,7 @@ $SE MODEL_FAMILY=qwen-reasoning REASONING=off TWO_AGENT_MODE=on RUN_ARM=aided \
 
 bash scripts/campanhas/kill_orphans.sh | tee -a "$LOG"
 log "ANALYZE..."
-$PY scripts/analyze_dbs.py >>"$LOG" 2>&1 && log "  ANALYZE ok" || log "  ⚠️ ANALYZE failed — continuing (IMDb may not need it)"
+$PY scripts/analyze_dbs.py >>"$LOG" 2>&1 && log "  ANALYZE ok" || log "  ANALYZE failed — continuing (IMDb may not need it)"
 rm -f .cache/schema_cache.json
 
 restart_server || exit 1

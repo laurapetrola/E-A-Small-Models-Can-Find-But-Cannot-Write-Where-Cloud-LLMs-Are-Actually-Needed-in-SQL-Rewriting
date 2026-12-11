@@ -31,13 +31,13 @@ class _FakeBackend:
                  sf1_raw_ms=1000.0, sf1_opt_ms=200.0, opt_sample_times_out=False,
                  orig_fullscale_hash=None, is_float=False):
         self._sf1_equivalent = sf1_equivalent
-        self._opt_exec_ms = opt_exec_ms   # tempo da EXPLAIN ANALYZE da otimizada no FULL-SCALE (120000 = bateu no teto = MySQL)
-        self._with_cost = with_cost       # False = sem custo (cost gate não fira) — modela o falso-land real do MySQL
-        self._sf1_raw_ms = sf1_raw_ms     # tempo na SF1 (fallback de perf): original × otimizada
+        self._opt_exec_ms = opt_exec_ms   # time of the optimized query's EXPLAIN ANALYZE at FULL SCALE (120000 = hit the ceiling = MySQL)
+        self._with_cost = with_cost       # False = no cost (cost gate does not fire) — models MySQL's real false land
+        self._sf1_raw_ms = sf1_raw_ms     # time at SF1 (perf fallback): original × optimized
         self._sf1_opt_ms = sf1_opt_ms
-        self._opt_sample_times_out = opt_sample_times_out  # a OTIMIZADA também estoura o sample_hash (MySQL lento)
-        self._orig_fullscale_hash = orig_fullscale_hash    # None = original ESTOURA no full-scale; str = COMPLETA c/ esse hash
-        self._is_float = is_float          # is_float_threshold_comparison → tag provisório (#17)
+        self._opt_sample_times_out = opt_sample_times_out  # the OPTIMIZED query also blows past sample_hash (slow MySQL)
+        self._orig_fullscale_hash = orig_fullscale_hash    # None = original BLOWS UP at full scale; str = COMPLETES with this hash
+        self._is_float = is_float          # is_float_threshold_comparison → provisional tag (#17)
 
     def is_float_threshold_comparison(self, sql):
         return self._is_float
@@ -69,8 +69,8 @@ class _FakeBackend:
         return {"plan": {"Node Type": "CorrelatedSubplan"}, "total_cost": 143458.6}
 
     def explain_analyze(self, sql, timeout_s=None, uri=None):
-        if uri:  # SF1 (fallback de perf) — dado pequeno completa; modela original × otimizada distintos
-            if self._sf1_raw_ms is None:  # SF1 TAMBÉM estoura → nem lá dá pra medir
+        if uri:  # SF1 (perf fallback) — small data completes; models distinct original × optimized
+            if self._sf1_raw_ms is None:  # SF1 ALSO blows up → cannot measure there either
                 return {"plan": {}, "execution_time_ms": None, "error": "sf1 timeout"}
             return {"plan": {}, "total_cost": 1.0, "execution_time_ms": (self._sf1_raw_ms if sql == RAW else self._sf1_opt_ms)}
         # RAW vs OPT get DIFFERENT plan signatures so the plan-identity gate doesn't short-circuit when the
@@ -262,9 +262,9 @@ def test_no_gain_evidence_anywhere_is_NOT_a_land(_wire, monkeypatch):
 
 
 def test_sf1_original_hash_memoized_across_candidates(_wire, monkeypatch):
-    """2026-12-08: o hash da ORIGINAL no SF1 é invariante na run ⇒ calcula-se UMA vez. A segunda candidata
-    (mesmo `original_measure_cache` devolvido pela primeira) não volta a hashear a original no SF1
-    (na q1 isso são ~95 s por candidata); a otimizada continua a ser hasheada sempre."""
+    """2026-12-08: the ORIGINAL's hash at SF1 is invariant within the run ⇒ it is computed ONCE. The second candidate
+    (same `original_measure_cache` returned by the first) does not hash the original at SF1 again
+    (on q1 that is ~95 s per candidate); the optimized query is still hashed every time."""
     calls = []
     fb = _FakeBackend(sf1_equivalent=True)
     _orig_sample = fb.sample_hash
@@ -280,7 +280,7 @@ def test_sf1_original_hash_memoized_across_candidates(_wire, monkeypatch):
     assert cache.get("verify_orig_hash") == "V_SAME"
     out2 = executor_mod.executor({"raw_sql": RAW, "optimized_sql": OPT, "original_measure_cache": cache})
     raw_calls = [c for c in calls if c[0] == RAW]
-    assert len(raw_calls) == 1                               # original no SF1: uma vez só
-    assert len([c for c in calls if c[0] == OPT]) == 2       # otimizada: uma por candidata
-    assert all(t == 120 for _, t in calls)                   # default novo do orçamento SF1
+    assert len(raw_calls) == 1                               # original at SF1: only once
+    assert len([c for c in calls if c[0] == OPT]) == 2       # optimized: once per candidate
+    assert all(t == 120 for _, t in calls)                   # new default of the SF1 budget
     assert out2["approved"] is True

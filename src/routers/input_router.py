@@ -35,43 +35,43 @@ def _model_label() -> str:
     # Rich-S≠1-feedback arm (WRITE-help) must be DISTINGUISHABLE from the plain-feedback baseline.
     if os.getenv("RICH_EQUIVALENCE_FEEDBACK", "").strip().lower() in ("1", "true", "on", "yes"):
         label += "+richfb"
-    # HW_HINTS ablation: off = sem hardware no prompt → label distinto p/ não colidir com o baseline (hw on).
+    # HW_HINTS ablation: off = no hardware in the prompt → distinct label so it does not collide with the baseline (hw on).
     if os.getenv("HW_HINTS", "on").strip().lower() in ("0", "false", "off", "no"):
         label += "+nohw"
-    # PLAN_HINTS ablation: off = sem o PLANO de execução (só estrutura+schema) → label distinto.
+    # PLAN_HINTS ablation: off = without the execution PLAN (structure+schema only) → distinct label.
     if os.getenv("PLAN_HINTS", "on").strip().lower() in ("0", "false", "off", "no"):
         label += "+noplan"
-    # rewrite-focus (RW): on = escopa o FIND a só-reescrita (proíbe propor índice/DDL) → label distinto.
+    # rewrite-focus (RW): on = scopes the FIND to rewrite-only (forbids proposing an index/DDL) → distinct label.
     if os.getenv("REWRITE_FOCUS", "off").strip().lower() in ("1", "true", "on", "yes"):
         label += "+rwfocus"
-    # Lever D: regras CORRETIVAS de dialeto no writer (alvo = os `mechanics_failed` do engine). Dois modos
-    # com labels DISTINTOS — medem coisas diferentes: reativo (disparado pelo erro do SGBD) × blanket (teto
-    # enviesado, todas as regras sempre). Colidir os dois no mesmo bucket do store invalidaria a leitura.
+    # Lever D: CORRECTIVE dialect rules in the writer (target = the engine's `mechanics_failed`). Two modes
+    # with DISTINCT labels — they measure different things: reactive (triggered by the DBMS error) × blanket (biased
+    # ceiling, all rules always). Colliding the two in the same store bucket would invalidate the reading.
     _dh = os.getenv("DIALECT_HINTS", "off").strip().lower()
     if _dh == "blanket":
         label += "+dialectall"
     elif _dh in ("1", "true", "on", "yes"):
         label += "+dialecthints"
-    # Lever SEM: checklist de preservação semântica no writer (alvo = os `equivalence_failed`).
+    # Lever SEM: semantic-preservation checklist in the writer (target = the `equivalence_failed`).
     if os.getenv("SEMANTIC_GUARD", "off").strip().lower() in ("1", "true", "on", "yes"):
         label += "+semguard"
-    # SCHEMA_LINKING: colunas reais das tabelas no prompt do writer (coder aided + raw architect = B-write).
-    # Lever de DESFECHO (muda o land) → precisa de label distinto pra não colidir no store com uma run sem ele.
+    # SCHEMA_LINKING: real table columns in the writer prompt (aided coder + raw architect = B-write).
+    # OUTCOME lever (changes the land) → needs a distinct label so it does not collide in the store with a run without it.
     if os.getenv("SCHEMA_LINKING", "off").strip().lower() in ("1", "true", "on", "yes"):
         label += "+schemalink"
-    # SCHEMA_LINKING_FIND (B-find): schema no prompt de DECISÃO do architect (o FIND, não o WRITE). Isolado
-    # pra medir o efeito no FIND separado do WRITE.
+    # SCHEMA_LINKING_FIND (B-find): schema in the architect's DECISION prompt (the FIND, not the WRITE). Isolated
+    # to measure the effect on the FIND separately from the WRITE.
     if os.getenv("SCHEMA_LINKING_FIND", "off").strip().lower() in ("1", "true", "on", "yes"):
         label += "+schemafind"
-    # Lever #18 (minimal-reasoning-efficiency): re-estratégia recebe a CLASSE REAL do fracasso anterior.
+    # Lever #18 (minimal-reasoning-efficiency): re-strategy receives the REAL CLASS of the previous failure.
     if os.getenv("TRUE_FAILURE_FEEDBACK", "off").strip().lower() in ("1", "true", "on", "yes"):
         label += "+truefb"
-    # Pré-check formal `[4]`: lever de EFICIÊNCIA (barra cedo, não deve mudar o land-set) — ainda assim
-    # marcado no label, senão dois runs com filtros diferentes colidiriam no mesmo bucket do store.
+    # Formal pre-check `[4]`: EFFICIENCY lever (blocks early, should not change the land set) — still
+    # marked in the label, otherwise two runs with different filters would collide in the same store bucket.
     if os.getenv("SEMANTIC_PRECHECK", "off").strip().lower() in ("1", "true", "on", "yes"):
         label += "+precheck"
-    # CEILING: FIND no cloud (deepseek-reasoner) — mede o teto de capacidade do FIND. Label distinto: um run
-    # com FIND-cloud NÃO pode colidir no store com o FIND-local (é outro modelo decidindo a estratégia).
+    # CEILING: FIND in the cloud (deepseek-reasoner) — measures the FIND capability ceiling. Distinct label: a run
+    # with FIND-cloud must NOT collide in the store with FIND-local (it is another model deciding the strategy).
     if os.getenv("FIND_BACKEND", "local").strip().lower() == "cloud":
         label += "+cloudfind"
     return label
@@ -184,7 +184,7 @@ router = APIRouter(prefix="/pipeline", tags=["pipeline"])
 class SQLInput(BaseModel):
     sql: str
     hw_override: dict | None = None  # e.g. {"cache_hit_ratio_pct": 30, "work_mem_mb": 4}
-    fixed_strategy: str | None = None  # R2-D3: σ fixo por pedido (salta o FIND). Ausente ⇒ comportamento da v1
+    fixed_strategy: str | None = None  # R2-D3: σ fixed per request (skips the FIND). Absent ⇒ v1 behavior
 
 
 class OptimizationResponse(BaseModel):
@@ -194,16 +194,16 @@ class OptimizationResponse(BaseModel):
     production_path: str | None = None  # how the SQL was produced: detector:<t> | free_form | free_form_corrected:<local|cloud> | none
     discovery_hint: str | None = None  # set when production matched no detector — invites exploring in discovery mode
     cache_hit: bool
-    strategy_cache_hit: bool = False  # #12: o bypass reusou estratégia cacheada (pulou reasoning) — p/ a curva
+    strategy_cache_hit: bool = False  # #12: the bypass reused a cached strategy (skipped reasoning) — for the curve
     metrics: dict | None
     plans_file: str | None
     suggestions: list[str]
     discovered_techniques: list[str] = []  # suggestions + labeler-named technique(s) (the discovery feed)
     scale_divergence: bool = False
     float_sensitive_sf1_only: bool = False  # PROVISIONAL land: S=1 only on SF1 + float-threshold predicate (#17)
-    # R2-D1/D2/R2(c) (revisão EDBT 2027). ⛔ Têm de estar DECLARADOS: o endpoint usa
-    # `response_model=OptimizationResponse` e o pydantic DESCARTA campos não declarados — a resposta
-    # saía sem eles em silêncio (o disco tinha-os; a API não).
+    # R2-D1/D2/R2(c) (EDBT 2027 revision). They MUST be DECLARED: the endpoint uses
+    # `response_model=OptimizationResponse` and pydantic DROPS undeclared fields — the response
+    # silently went out without them (the disk had them; the API did not).
     verification_mode: str | None = None
     scale_factor: str | None = None
     paired_strategy_id: str | None = None
@@ -312,10 +312,10 @@ def _build_result(sql: str, state: dict) -> dict:
     float_sensitive_sf1_only = bool(
         (state.get("best_validation_result") or state.get("validation_result") or {}).get("float_sensitive_sf1_only")
     )
-    # R2-D1 / R2-D2 / R2-R2(c) (revisão EDBT 2027): metadados de verificação. ⚠️ Lidos do MESMO
-    # `validation_result` que o `float_sensitive` acima — o resultado que deu o veredito servido
-    # (best quando houve land, senão o último). ⛔ Ponto de queda 2 de 3: sem esta linha o executor
-    # calculava certo e o trace saía sem os campos.
+    # R2-D1 / R2-D2 / R2-R2(c) (EDBT 2027 revision): verification metadata. Read from the SAME
+    # `validation_result` as the `float_sensitive` above — the result that gave the served verdict
+    # (best when there was a land, otherwise the last one). Drop point 2 of 3: without this line the executor
+    # computed it correctly and the trace went out without the fields.
     _vr = state.get("best_validation_result") or state.get("validation_result") or {}
     verification_meta = {k: _vr.get(k) for k in (
         "verification_mode", "scale_factor", "paired_strategy_id",
@@ -434,25 +434,25 @@ def _build_result(sql: str, state: dict) -> dict:
     if metrics is not None:
         metrics["labeler_inference_ms"] = labeler_inference_ms
         metrics["total_inference_ms"] = total_inference_ms
-        # tempo do WRITER (novo 2026-08-07 — antes subcontado; células antigas não têm o campo).
-        # NÃO entra no total_inference_ms legado (comparabilidade); o T11 soma explicitamente.
+        # WRITER time (new 2026-08-07 — previously under-counted; old cells do not have the field).
+        # NOT included in the legacy total_inference_ms (comparability); T11 adds it explicitly.
         metrics["writer_inference_ms"] = round(float(state.get("writer_inference_ms") or 0.0), 1)
-        # CUSTO do writer (novo 2026-08-15). Antes disto NENHUM dado de custo existia: a pergunta
-        # "o writer mais barato é de fato mais barato?" só tinha a tabela de preços do provedor como
-        # resposta, nunca medição nossa. tokens/chamada é o custo por reescrita; writer_calls conta as
-        # tentativas (um retry do lint/pré-check custa de novo). Zero em writer local — fielmente.
+        # WRITER COST (new 2026-08-15). Before this NO cost data existed: the question
+        # "is the cheaper writer actually cheaper?" only had the provider's price table as an
+        # answer, never our own measurement. tokens/call is the cost per rewrite; writer_calls counts the
+        # attempts (a lint/pre-check retry costs again). Zero for a local writer — faithfully.
         metrics["writer_tokens_in"] = int(state.get("writer_tokens_in") or 0)
         metrics["writer_tokens_out"] = int(state.get("writer_tokens_out") or 0)
         metrics["writer_calls"] = int(state.get("writer_calls") or 0)
-        # R2-D4 (2026-12-08): janela EFETIVA do escritor local + telemetria por chamada. `writer_num_ctx`
-        # None = não passado ⇒ herdou o default do Ollama (4.096 no 0.24.0), que é o regime das células do P1.
+        # R2-D4 (2026-12-08): EFFECTIVE window of the local writer + per-call telemetry. `writer_num_ctx`
+        # None = not passed ⇒ inherited the Ollama default (4,096 in 0.24.0), which is the regime of the P1 cells.
         from src.pipeline.nodes.corrector import _writer_which, local_writer_window
         if _writer_which() == "local":
             _win = local_writer_window()
             metrics["writer_num_ctx"] = _win.get("num_ctx")
             metrics["writer_num_predict"] = _win.get("num_predict")
         metrics["writer_call_log"] = list(state.get("writer_call_log") or [])
-        # resumo da run: quantas chamadas acabaram em cada done_reason ("length" ⇒ cortada pelo num_predict)
+        # run summary: how many calls ended in each done_reason ("length" ⇒ cut off by num_predict)
         _dr: dict = {}
         for _c in metrics["writer_call_log"]:
             _k = str(_c.get("done_reason"))
@@ -528,7 +528,7 @@ def _build_result(sql: str, state: dict) -> dict:
         corrector_rescued=corrector_rescued,
         scale_divergence=scale_divergence,
         float_sensitive_sf1_only=float_sensitive_sf1_only,
-        verification_meta=verification_meta,   # R2-D1/D2/R2(c) — ponto de queda 3 de 3 é o save_run
+        verification_meta=verification_meta,   # R2-D1/D2/R2(c) — drop point 3 of 3 is save_run
         production_path=production_path,
         # Save the VALID rewrite only when one landed (approved). It is the LLM-authored worked
         # example a human studies when formalizing a discovered pattern into a deterministic detector
@@ -538,26 +538,26 @@ def _build_result(sql: str, state: dict) -> dict:
         reasoning_trace=state.get("reasoning_trace", ""),   # the model's CoT (<think>) — proof the FIND is reasoned
         metrics=metrics,                                     # full metric block (same as the manual run)
         errors=state.get("reflection_errors") or [],         # WHY it erred (rejection reasons); [] when it landed
-        # 2-AGENTES: a ESTRATÉGIA do architect (o FIND) — persistida MESMO no b→b, p/ replay offline com o cloud-writer;
-        # e QUEM escreveu (local/cloud) — atribuição do b→a (mede "FIND bom que só o cloud escreveu").
+        # 2-AGENT: the architect's STRATEGY (the FIND) — persisted EVEN on b→b, for offline replay with the cloud writer;
+        # and WHO wrote it (local/cloud) — b→a attribution (measures "a good FIND that only the cloud wrote").
         strategy=state.get("strategy"),
         writer=state.get("writer_used"),
-        strategy_attempts=state.get("strategy_attempts"),  # profundidade do Loop 2 (re-estratégia); 1=um passe
-        adherence=state.get("adherence"),                   # o writer seguiu a técnica do FIND? (juiz de aderência)
+        strategy_attempts=state.get("strategy_attempts"),  # Loop 2 depth (re-strategy); 1=one pass
+        adherence=state.get("adherence"),                   # did the writer follow the FIND's technique? (adherence judge)
     )
 
-    # #12 persist/reinforce hook — mantém o validated-strategy cache atual (CONGELADO quando a persistência
-    # está off, ex. held-out). Um run de HIT reforça/rebaixa a entrada pelo desfecho da re-validação; um land
-    # FRESCO auto-persiste a estratégia chaveada pela FORMA (técnica derivada da assinatura). O piso de
-    # precisão em reinforce() AUTO-CURA entradas que param de landar em queries novas. É o passo que torna o
-    # cache "automático" (o land à mão vira dispensável). Inerte quando STRATEGY_CACHE(_PERSIST)=off.
+    # #12 persist/reinforce hook — keeps the validated-strategy cache current (FROZEN when persistence
+    # is off, e.g. held-out). A HIT run reinforces/demotes the entry by the outcome of the re-validation; a FRESH
+    # land auto-persists the strategy keyed by SHAPE (technique derived from the signature). The precision
+    # floor in reinforce() SELF-HEALS entries that stop landing on new queries. This is the step that makes the
+    # cache "automatic" (landing by hand becomes unnecessary). Inert when STRATEGY_CACHE(_PERSIST)=off.
     from src.pipeline.discovery import strategy_cache
     if strategy_cache.persist_enabled():
         _cid = state.get("cached_strategy_id")
         if _cid:
-            strategy_cache.reinforce(_cid, landed=approved)          # re-validou um hit → reforça/rebaixa
+            strategy_cache.reinforce(_cid, landed=approved)          # re-validated a hit → reinforces/demotes
         elif approved and state.get("strategy") and improvement_pct:
-            strategy_cache.save_landed(sql, state["strategy"], gain=improvement_pct)  # land fresco → auto-persiste
+            strategy_cache.save_landed(sql, state["strategy"], gain=improvement_pct)  # fresh land → auto-persists
 
     simulation_reports = state.get("simulation_reports") or None
 
@@ -586,7 +586,7 @@ def _build_result(sql: str, state: dict) -> dict:
         "float_sensitive_sf1_only": float_sensitive_sf1_only,  # PROVISIONAL: S=1 only on SF1 + float threshold (#17)
         **verification_meta,   # R2-D1/D2/R2(c): verification_mode · scale_factor · paired_strategy_id · …
         "cache_hit": state.get("cache_hit", False),
-        "strategy_cache_hit": state.get("used_strategy_cache", False),  # #12: o bypass reusou estratégia cacheada (p/ a curva)
+        "strategy_cache_hit": state.get("used_strategy_cache", False),  # #12: the bypass reused a cached strategy (for the curve)
         "metrics": metrics,
         "plans_file": plans_file,
         "suggestions": deduped_suggestions,  # the architect's FREE-FORM suggestions (may be empty)
@@ -599,11 +599,11 @@ def _build_result(sql: str, state: dict) -> dict:
     }
 
 
-# ⛔ 05/12 (Passo 3B): um timeout do CLIENTE não pára o servidor — o pedido abandonado corre até ao fim e
-#    GRAVA o registo (ss_20186 run1: `timeout` no cliente às 15:24:40, `rewrite_correct` no servidor às
-#    15:27:19). Entretanto o cliente já mandou a run seguinte ⇒ DUAS pipelines em paralelo, a disputar a
-#    máquina. Este contador conta os pedidos em curso DENTRO do handler (síncrono, corre até ao fim mesmo
-#    com o cliente desligado) ⇒ só desce quando o trabalho acabou de facto. O run_matrix espera por 0.
+# 05/12 (Step 3B): a CLIENT timeout does not stop the server — the abandoned request runs to the end and
+#    RECORDS the entry (ss_20186 run1: `timeout` on the client at 15:24:40, `rewrite_correct` on the server at
+#    15:27:19). Meanwhile the client has already sent the next run ⇒ TWO pipelines in parallel, competing for the
+#    machine. This counter counts the requests in flight INSIDE the handler (synchronous, runs to the end even
+#    with the client disconnected) ⇒ it only goes down when the work has actually finished. run_matrix waits for 0.
 import threading as _threading
 _INFLIGHT = 0
 _INFLIGHT_LOCK = _threading.Lock()

@@ -19,7 +19,7 @@ _saldo(){
 _check_saldo(){
   local s; s=$(_saldo); log "   balance: US\$ ${s:-?}"
   if [ -n "${s:-}" ] && [ "$(echo "$s < 1.00" | bc -l 2>/dev/null)" = "1" ]; then
-    log "⛔ BALANCE BELOW US\$1.00 — stopping BEFORE spending. Top up and relaunch."; exit 9
+    log "BALANCE BELOW US\$1.00 — stopping BEFORE spending. Top up and relaunch."; exit 9
   fi
 }
 _ocupada(){
@@ -41,7 +41,7 @@ bash "$O" bash "$P" mistral deepseek-v4-flash 3
 _RC=$?
 log "   P1-1b exit=$_RC · balance: US\$ $(_saldo)"
 if [ "$_RC" -ne 0 ]; then
-  log "###### ⛔ P1-1b FAILED (rc=$_RC) — STOPPING to investigate ######"
+  log "###### P1-1b FAILED (rc=$_RC) — STOPPING to investigate ######"
   log "   check .cache/matrix_failures.log and the containers before relaunching"
   exit "$_RC"
 fi

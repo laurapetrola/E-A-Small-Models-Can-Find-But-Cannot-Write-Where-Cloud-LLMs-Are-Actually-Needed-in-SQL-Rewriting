@@ -15,9 +15,9 @@ class PipelineState(TypedDict):
     validation_result: NotRequired[dict]
     approved: NotRequired[bool]
     hw_override: NotRequired[dict]  # optional: inject hardware hints for controlled experiments
-    # R2-D3 (revisão EDBT 2027): σ fixo POR PEDIDO (braço pareado: reexecuta o σ gravado de cada run da C1).
-    # ⛔ TEM de estar declarado — o LangGraph descarta chaves fora do schema e o architect chamaria o FIND
-    #    real em silêncio, transformando o braço pareado numa C1 nova sem ninguém ver.
+    # R2-D3 (EDBT 2027 revision): σ fixed PER REQUEST (paired arm: re-runs the recorded σ of each C1 run).
+    # It MUST be declared — LangGraph drops keys outside the schema and the architect would silently call
+    #    the real FIND, turning the paired arm into a new C1 without anyone noticing.
     fixed_strategy: NotRequired[str | None]
     retry_attempts: NotRequired[int]      # quality-based retries (separate from error reflection)
     corrector_attempts: NotRequired[int]  # code-model SQL repairs this run (class-b fallback, env-gated CORRECTOR_ENABLED)
@@ -48,14 +48,14 @@ class PipelineState(TypedDict):
     architect_timed_out: NotRequired[bool]   # architect single-call hit ARCHITECT_TIMEOUT_S → outcome="timeout" in input_router. MUST be declared or LangGraph drops it → timeouts misclassified as mechanics_failed
     decomposed_provenance: NotRequired[dict] # {transform, trigger, suggestions} provenance — MUST be declared or it arrives empty at the saver
     from_corrector: NotRequired[bool]        # the corrector (not the model) produced the approved SQL — MUST be declared or corrector_rescued always reads False (matters when the corrector is wired)
-    # 2-AGENTES (TWO_AGENT_MODE): o architect DECIDE a estratégia (não escreve SQL) e o writer ESCREVE dela.
-    strategy: NotRequired[str]               # a estratégia NL-estruturada do architect (o FIND no modo 2-agentes); persistida mesmo no b→b
-    strategy_attempts: NotRequired[int]      # quantas estratégias DIFERENTES o architect tentou (o FIND itera — Loop 2)
-    # #12 validated-strategy cache — MUST ser declarado ou o LangGraph dropa entre o architect e o input_router
-    cached_strategy_id: NotRequired[str | None]   # id da entrada do cache reusada no bypass (o hook do router reforça/rebaixa por ele)
-    used_strategy_cache: NotRequired[bool]        # STICKY: algum passe usou o cache (bypass) → strategy_cache_hit na resposta (curva)
-    writer_used: NotRequired[str]            # QUEM escreveu o SQL aprovado: "local:<model>" | "cloud:<model>" — atribuição no store
-    adherence: NotRequired[dict | None]      # juiz de aderência (WRITER_ADHERENCE_CHECK): {verdict, judge_note} — o writer seguiu a técnica do FIND?
+    # 2-AGENT (TWO_AGENT_MODE): the architect DECIDES the strategy (does not write SQL) and the writer WRITES from it.
+    strategy: NotRequired[str]               # the architect's NL-structured strategy (the FIND in 2-agent mode); persisted even on b→b
+    strategy_attempts: NotRequired[int]      # how many DIFFERENT strategies the architect tried (the FIND iterates — Loop 2)
+    # #12 validated-strategy cache — MUST be declared or LangGraph drops it between the architect and the input_router
+    cached_strategy_id: NotRequired[str | None]   # id of the cache entry reused in the bypass (the router hook reinforces/demotes by it)
+    used_strategy_cache: NotRequired[bool]        # STICKY: some pass used the cache (bypass) → strategy_cache_hit in the response (curve)
+    writer_used: NotRequired[str]            # WHO wrote the approved SQL: "local:<model>" | "cloud:<model>" — attribution in the store
+    adherence: NotRequired[dict | None]      # adherence judge (WRITER_ADHERENCE_CHECK): {verdict, judge_note} — did the writer follow the FIND's technique?
     index_specs: NotRequired[list[dict]]         # Hypothetical_Index_Spec list from index_advisor
     index_reasoning_trace: NotRequired[str]      # CoT of the index_advisor (incl. <think>) — MUST be declared or LangGraph drops it before save
     index_workload_aware: NotRequired[bool]      # generation FORM (per-query vs workload-aware) — MUST be declared or it defaults to False on save (Form 1/2 collide)

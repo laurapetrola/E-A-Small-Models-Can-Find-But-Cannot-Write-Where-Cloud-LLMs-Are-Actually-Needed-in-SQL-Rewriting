@@ -132,20 +132,20 @@ def schema_analyst(state: PipelineState) -> PipelineState:
                 os.remove(CACHE_FILE)
 
     if _schema_cache is None:
-        # O cache é REGENERÁVEL: se o arquivo some, reconstrói do banco. Mas se o rebuild falhar
-        # (DB indisponível/lento/auth), NÃO derrubar o nó com um crash críptico (0s, nó "?") — logar
-        # a causa real e levantar um erro ACIONÁVEL. Caminho feliz (rebuild OK) fica idêntico.
+        # The cache is REGENERABLE: if the file disappears, it is rebuilt from the database. But if the rebuild fails
+        # (DB unavailable/slow/auth), DO NOT bring the node down with a cryptic crash (0s, node "?") — log
+        # the real cause and raise an ACTIONABLE error. The happy path (rebuild OK) stays identical.
         try:
             _schema_cache = _build_cache()
             _schema_cache["schema_fingerprint"] = backend.schema_fingerprint()
             _save_to_disk(_schema_cache)
         except Exception as e:
-            log.error("[schema_analyst] cache %s ausente e REBUILD do banco FALHOU: %s",
+            log.error("[schema_analyst] cache %s missing and REBUILD from the database FAILED: %s",
                       CACHE_FILE, e, exc_info=True)
             raise RuntimeError(
-                f"schema_analyst: {CACHE_FILE} ausente e não deu pra reconstruir do banco "
-                f"({type(e).__name__}: {e}). O cache é regenerável — confira a conexão (DB_URI) "
-                f"ou restaure o arquivo. NÃO é um limite do modelo."
+                f"schema_analyst: {CACHE_FILE} missing and could not be rebuilt from the database "
+                f"({type(e).__name__}: {e}). The cache is regenerable — check the connection (DB_URI) "
+                f"or restore the file. This is NOT a model limit."
             ) from e
 
     # Exclude internal fingerprint key from pipeline state

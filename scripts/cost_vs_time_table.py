@@ -82,10 +82,10 @@ def main():
         cost_delta = (opc - oc) / oc * 100.0
         verdict = "agree"
         if cost_delta > 1.0 and gain > 1.0:
-            verdict = "⚠ COST WOULD REJECT (cost↑, faster)"
+            verdict = "COST WOULD REJECT (cost↑, faster)"
             misleads += 1
         elif cost_delta < -1.0 and gain < -1.0:
-            verdict = "⚠ cost would ACCEPT (cost↓, slower)"
+            verdict = "cost would ACCEPT (cost↓, slower)"
             misleads += 1
         rows.append([names.get(r.get("query_hash"), r.get("query_hash", "?")[:8]),
                      r.get("model") or "?", r.get("db_type") or "?", cls,
@@ -115,9 +115,9 @@ def main():
             "> - **cost_delta**: cost change (planner/EXPLAIN — **SIMULATED**, not time). **NEGATIVE = cost dropped = good.**\n"
             "> - **time_gain**: **REAL** time gain (EXPLAIN ANALYZE, warm+median). **POSITIVE = faster = good.** (`≥` = lower bound, original timed out.)\n"
             "> - **class**: `a` = landed (S=1 + gain); `d` = no-op (S=1, no gain).\n"
-            "> - **verdict**: `agree` = cost and time point the SAME way · `⚠` = **DISAGREE** (the finding: cost alone would mislead the decision).\n"
+            "> - **verdict**: `agree` = cost and time point the SAME way · `COST WOULD REJECT` / `cost would ACCEPT` = **DISAGREE** (the finding: cost alone would mislead the decision).\n"
             ">\n"
-            "> ⚠️ **OPPOSITE signals** (cost_delta↓ is good, time_gain↑ is good). **Thesis:** gate on **real time + S=1, NEVER on cost**.\n"
+            "> **OPPOSITE signals** (cost_delta↓ is good, time_gain↑ is good). **Thesis:** gate on **real time + S=1, NEVER on cost**.\n"
             "> Rows with the SAME query = different runs of it (stochasticity).\n"
         )
         with open(args.md, "w") as fh:

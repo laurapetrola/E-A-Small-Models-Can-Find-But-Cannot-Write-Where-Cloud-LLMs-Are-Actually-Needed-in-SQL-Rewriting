@@ -48,7 +48,7 @@ def celulas_do_paper():
 
 
 def varre_segredos(raiz):
-    """⛔ Aborts if it finds a secret. Runs AFTER copying, before declaring success."""
+    """Aborts if it finds a secret. Runs AFTER copying, before declaring success."""
     achados = []
     for dp, _, fs in os.walk(raiz):
         if "/.git" in dp:

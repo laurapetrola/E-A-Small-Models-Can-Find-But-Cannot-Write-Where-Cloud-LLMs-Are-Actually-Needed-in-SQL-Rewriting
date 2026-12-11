@@ -42,7 +42,7 @@ def _verdict(cluster: dict, backend) -> tuple[str, bool]:
     if seeded:
         return "ALREADY A DETECTOR (superseded — do not re-formalize)", False
     if crit.passed:
-        return f"✅ CANDIDATE → formalize (hand-written detector) [tier={crit.tier}]", True
+        return f"CANDIDATE → formalize (hand-written detector) [tier={crit.tier}]", True
     missing = [k for k in ("frequency", "cross_model", "gain") if not crit.reasons.get(k)]
     return f"— not yet (missing: {', '.join(missing)})", False
 
@@ -66,7 +66,7 @@ def main() -> None:
     parser.add_argument("--min-frequency", type=int, default=3, help="Min runs a cluster must appear in (default: 3)")
     parser.add_argument("--top", type=int, default=10, help="How many top clusters to report (default: 10)")
     parser.add_argument("--write-hints", action="store_true",
-                        help="TEACHER (qwen) writes + injects a teaching hint for each CANDIDATE (degrau 1)")
+                        help="TEACHER (qwen) writes + injects a teaching hint for each CANDIDATE (rung 1)")
     args = parser.parse_args()
 
     print("\nLoading discovery records and clustering...")
@@ -103,7 +103,7 @@ def main() -> None:
                 print(f"  🎓 qwen wrote + injected the hint '{name}':")
                 print(f"     \"{hint[:160]}{'…' if len(hint) > 160 else ''}\"")
             else:
-                print("  ⚠️  qwen produced no hint (no landed worked examples in this cluster?)")
+                print("  qwen produced no hint (no landed worked examples in this cluster?)")
 
     if blocked:
         print(f"\n{'='*64}")

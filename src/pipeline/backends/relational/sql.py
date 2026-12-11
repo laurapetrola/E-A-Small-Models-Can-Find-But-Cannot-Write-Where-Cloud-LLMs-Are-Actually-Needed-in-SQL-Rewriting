@@ -13,9 +13,9 @@ import sqlglot.expressions as exp
 # on the backend, NOT on the corrector node, so the node stays paradigm-agnostic: a future NoSQL
 # backend supplies its own specialist corrector prompt + its own mechanical-failure markers.
 def _flag(name: str, default: str = "off") -> bool:
-    """Lê um lever opt-in do ambiente. Todo lever é OFF por default — um braço só ganha o lever quando o
-    .env liga explicitamente, e o label do store carrega o sufixo (rastreabilidade: label + nome do doc +
-    linha no INDICE). ⚠️ o servidor lê o .env no STARTUP: mudar exige reiniciar."""
+    """Reads an opt-in lever from the environment. Every lever is OFF by default — an arm only gets the lever when the
+    .env turns it on explicitly, and the store label carries the suffix (traceability: label + doc name +
+    line in the INDEX). The server reads the .env at STARTUP: changing it requires a restart."""
     return os.getenv(name, default).strip().lower() in ("1", "true", "on", "yes")
 
 
@@ -67,10 +67,10 @@ ERROR:
 {history}
 {tail}"""
 
-# Degrau 0-2: devolve SÓ o SQL (sem raciocínio). Degrau 3 (CoT): raciocina ANTES de escrever — mesmo
-# coder, só o prompt muda (Wei et al. 2022). extract_query pega o ÚLTIMO bloco ```sql, ignorando a prosa.
-# Degrau 4 (GERAR-da-estratégia = mecanismo QUITE encolhido): em vez de PATCHAR o botch, o FIND-agent
-# descreve a estratégia EM PALAVRAS e o coder ESCREVE do zero — não herda o SQL quebrado. Dois prompts:
+# Rungs 0-2: return ONLY the SQL (no reasoning). Rung 3 (CoT): reasons BEFORE writing — same
+# coder, only the prompt changes (Wei et al. 2022). extract_query takes the LAST ```sql block, ignoring the prose.
+# Rung 4 (GENERATE-from-strategy = QUITE mechanism, scaled down): instead of PATCHING the botch, the FIND agent
+# describes the strategy IN WORDS and the coder WRITES from scratch — it does not inherit the broken SQL. Two prompts:
 _SQL_STRATEGY_PROMPT = """You are given an ORIGINAL SQL query and a REWRITE ATTEMPT that tried to optimize \
 it (the attempt may be broken — ignore its mistakes). In 2-4 sentences, describe the OPTIMIZATION STRATEGY \
 the attempt is going for — ABSTRACTLY, in plain words (e.g. "decorrelate the scalar subquery into a join", \
@@ -104,7 +104,7 @@ OPTIMIZATION STRATEGY:
 {error}{history}
 {tail}"""
 
-# Juiz de ADERÊNCIA (LLM-as-judge): o writer aplicou a técnica da ESTRATÉGIA, ou re-otimizou sozinho?
+# ADHERENCE judge (LLM-as-judge): did the writer apply the STRATEGY's technique, or re-optimize on its own?
 _SQL_ADHERENCE_PROMPT = """You are auditing whether a SQL REWRITE implemented a given OPTIMIZATION STRATEGY \
 that ANOTHER agent decided. You are NOT judging if the rewrite is fast or correct — ONLY whether it applies \
 the SAME optimization TECHNIQUE the strategy describes, or a DIFFERENT one.
@@ -127,7 +127,7 @@ ORIGINAL:
 REWRITE (written by the writer):
 {rewrite}"""
 
-# Modo 2-AGENTES (TWO_AGENT_MODE): o architect DECIDE a estratégia (sem SQL); o writer escreve dela.
+# 2-AGENT mode (TWO_AGENT_MODE): the architect DECIDES the strategy (no SQL); the writer writes from it.
 _SQL_STRATEGY_DECISION_PROMPT = """You are a SQL optimization ADVISOR. Read {read_src} and DECIDE the \
 optimization strategy — DO NOT write SQL.
 
@@ -166,7 +166,7 @@ _SQL_MECHANICAL_MARKERS = (
     "unknown sources",
     # MySQL phrasings of the same class-(b) column/table reference errors (PG says "undefined …").
     "unknown column", "unknown table",
-    # Rich S≠1 equivalence feedback (degrau 2): a PRIVACY-SAFE structural diff (counts/shape only,
+    # Rich S≠1 equivalence feedback (rung 2): a PRIVACY-SAFE structural diff (counts/shape only,
     # never a data value) — see equivalence_diff. The marker lets sanitize forward it to the coder.
     "result-set mismatch",
 )
@@ -491,9 +491,9 @@ class SQLBackend(ABC):
         plan_section = (
             f"Physical Execution Plan:\n{explain['plan']}"
             if not explain.get("error")
-            # ⚠️ 29/08: plano retido → bloco VAZIO. Antes injetava "Execution plan unavailable:
+            # 29/08: plan withheld → EMPTY block. It used to inject "Execution plan unavailable:
             # withheld for ablation (PLAN_HINTS=off) — optimize from the query STRUCTURE + schema only",
-            # que prometia schema ausente e vazava vocabulário do experimento. Ver a nota em
+            # which promised an absent schema and leaked experiment vocabulary. See the note in
             # build_strategy_decision_prompt.
             else ""
         )
@@ -540,8 +540,8 @@ class SQLBackend(ABC):
 
         db_ver = self.db_version()
         db_section = f"Database: {db_ver}\n" if db_ver else ""
-        # B-write (opt-in SCHEMA_LINKING no raw): colunas reais das tabelas → o raw architect não alucina
-        # coluna/alias ao ESCREVER (a mesma classe de mechanics de escopo que o coder cometia no aided).
+        # B-write (opt-in SCHEMA_LINKING in raw): real table columns → the raw architect does not hallucinate
+        # a column/alias while WRITING (the same class of scoping mechanics the coder committed in aided).
         schema_section = (f"\nRelevant table columns (real schema — use the EXACT names):\n{schema_context}\n"
                           if schema_context else "")
 
@@ -561,19 +561,19 @@ class SQLBackend(ABC):
         # for a STRUCTURE-only instruction — same non-prescriptive discipline (no fix named; "WHICH transform
         # is your decision" preserved). ON-PATH (plan present) is BYTE-IDENTICAL to before (else branch).
         plan_withheld = bool(explain.get("error"))
-        # ⚠️ CONFUNDIMENTO DA ABLAÇÃO DO PLANO (achado 21/08) — e como PROMPT_HINT_PARITY o resolve.
-        #   Os dois ramos diferiam em DUAS coisas, não uma:
-        #     (a) a EVIDÊNCIA — plano+hardware presentes ou ausentes  ← o que a ablação quer medir
-        #     (b) o TEXTO DA PISTA — o ramo OFF nomeia "subqueries evaluated repeatedly", que é a
-        #         direção de `Materialize Subquery`; o ramo ON nomeia "full scans, nested loops,
-        #         mis-estimation", que é a direção de acesso/índice.
-        #   A q69 rendeu 51,2% no OFF contra 11,2% no ON, e o vocabulário decidido pelo FIND seguiu
-        #   exatamente a pista de cada ramo. Ou seja: parte da diferença pode ser a INSTRUÇÃO, não o
-        #   plano — e essa claim hoje sustenta o cancelamento de US$ 19,38 em células.
+        # PLAN ABLATION CONFOUND (found 21/08) — and how PROMPT_HINT_PARITY resolves it.
+        #   The two branches differed in TWO things, not one:
+        #     (a) the EVIDENCE — plan+hardware present or absent  ← what the ablation wants to measure
+        #     (b) the HINT TEXT — the OFF branch names "subqueries evaluated repeatedly", which is the
+        #         direction of `Materialize Subquery`; the ON branch names "full scans, nested loops,
+        #         mis-estimation", which is the access/index direction.
+        #   q69 yielded 51.2% under OFF against 11.2% under ON, and the vocabulary decided by the FIND followed
+        #   exactly each branch's hint. That is: part of the difference may be the INSTRUCTION, not the
+        #   plan — and that claim currently supports cancelling US$ 19.38 worth of cells.
         #
-        #   PROMPT_HINT_PARITY=on dá ao ramo COM plano a MESMA pista do ramo sem plano, isolando (a).
-        #   ⛔ NÃO ligar em célula de produção sem declarar: muda o prompt e quebra comparabilidade
-        #      com tudo que já rodou. É lever de SONDA.
+        #   PROMPT_HINT_PARITY=on gives the branch WITH a plan the SAME hint as the branch without a plan, isolating (a).
+        #   Do NOT turn it on in a production cell without declaring it: it changes the prompt and breaks comparability
+        #      with everything that has already run. It is a PROBE lever.
         _hint_parity = os.getenv("PROMPT_HINT_PARITY", "off").strip().lower() in ("1", "true", "on", "yes")
         _shape_hint = ("subqueries evaluated repeatedly, large joins, repeated scans of the same table")
 
@@ -707,9 +707,9 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         from sqlalchemy import text
         ncols = len(conn.execute(text(f"SELECT * FROM ({stripped}) AS _s LIMIT 0")).keys())
         order = ", ".join(str(i) for i in range(1, ncols + 1)) or "1"
-        # R2-D1 (revisão EDBT 2027): `n=None` ⇒ SEM `LIMIT` — o result-set inteiro, na MESMA ordem
-        # total. É o modo `full_multiset`. ⛔ Todos os chamadores da v1 passam `100` explicitamente,
-        # por isso o SQL deles sai BYTE-IDÊNTICO ao de antes desta mudança.
+        # R2-D1 (EDBT 2027 revision): `n=None` ⇒ NO `LIMIT` — the entire result set, in the SAME total
+        # order. This is the `full_multiset` mode. All v1 callers pass `100` explicitly,
+        # so their SQL comes out BYTE-IDENTICAL to before this change.
         if n is None:
             return f"SELECT * FROM ({stripped}) AS _sample ORDER BY {order}"
         return f"SELECT * FROM ({stripped}) AS _sample ORDER BY {order} LIMIT {int(n)}"
@@ -747,7 +747,7 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
     def build_corrector_prompt(self, original: str, broken: str, errors: list[str], history: str = "", cot: bool = False, schema_context: str = "") -> str:
         """The SQL-specialist corrector prompt (few-shot + anti-patterns). Engine-specific: a NoSQL
         backend supplies its own specialist prompt here without touching the corrector node.
-        `cot=True` = degrau 3 (CoT). `schema_context` = degrau schema-linking: the retrieved REAL columns
+        `cot=True` = rung 3 (CoT). `schema_context` = schema-linking rung: the retrieved REAL columns
         of the relevant tables, injected so the coder stops hallucinating column names (the dominant
         WRITE-duro error). Empty string = baseline (off)."""
         return _SQL_CORRECTOR_PROMPT.format(
@@ -758,39 +758,39 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
     def schema_catalog(self) -> dict:
         """{table_name: [(col_name, type), ...]} for schema-linking (retrieval). Built from extract_schema
         (engine-agnostic). The retriever embeds these and injects the relevant ones into the coder prompt.
-        Memoizado por processo (schema é estático durante a run; evita N× COUNT(*) do extract_schema quando
-        o linter chama por tentativa de writer)."""
+        Memoized per process (the schema is static during the run; avoids N× COUNT(*) from extract_schema when
+        the linter calls it per writer attempt)."""
         if getattr(self, "_schema_catalog_memo", None) is None:
             tabs, _ = self.extract_schema()
             self._schema_catalog_memo = {t["name"]: [(c["name"], c.get("type", "")) for c in t.get("columns", [])] for t in tabs}
         return self._schema_catalog_memo
 
     def lint_self_consistency(self, sql: str) -> tuple[bool, str]:
-        """Linter DETERMINÍSTICO pré-execução p/ erros AUTO-infligidos que o writer comete mesmo com o schema
-        todo (observados: CTE-fantasma `customer_total_return_temp`; coluna `ctr1.ctr_state` não produzida pelo
-        próprio CTE; referência ambígua `ctr_total_return`). Devolve (ok, mensagem cirúrgica). AGNÓSTICO (sqlglot
-        + schema_catalog do banco conectado). FAIL-OPEN: qualquer incerteza → (True, "") e deixa o DB + S=1 julgar
-        (um falso-positivo só custa uma re-tentativa do writer, nunca aceita SQL errado). Backstop: S=1."""
+        """DETERMINISTIC pre-execution linter for SELF-inflicted errors that the writer makes even with the whole
+        schema (observed: phantom CTE `customer_total_return_temp`; column `ctr1.ctr_state` not produced by the
+        CTE itself; ambiguous reference `ctr_total_return`). Returns (ok, surgical message). AGNOSTIC (sqlglot
+        + schema_catalog of the connected database). FAIL-OPEN: any uncertainty → (True, "") and lets the DB + S=1 judge
+        (a false positive only costs one writer retry, it never accepts wrong SQL). Backstop: S=1."""
         try:
             ast = sqlglot.parse_one(sql, dialect=self.sqlglot_dialect())
         except Exception:
-            return True, ""  # não-parseável é tratado no fluxo mecânico normal
+            return True, ""  # unparseable is handled in the normal mechanical flow
         cte_names = {c.alias.lower() for c in ast.find_all(exp.CTE) if c.alias}
         try:
             cat = {t.lower(): {c.lower() for c, _ in cols} for t, cols in self.schema_catalog().items()}
         except Exception:
             cat = {}
-        # CHECK 1 (alta precisão): fonte indefinida — tabela em FROM/JOIN que não é base nem CTE definido
+        # CHECK 1 (high precision): undefined source — table in FROM/JOIN that is neither a base table nor a defined CTE
         if cat:
             for tbl in ast.find_all(exp.Table):
                 nm = (tbl.name or "").lower()
                 if nm and nm not in cat and nm not in cte_names:
                     return False, (f"you reference `{tbl.name}`, which is neither a base table nor a CTE you "
                                    f"defined. Define it as a CTE (WITH ...) or use the correct table name.")
-        # CHECK 2 (ambíguo / coluna fora de escopo) via sqlglot.qualify — guardado, fail-open.
-        # SELECT * de PROJEÇÃO → resolução de colunas incompleta, não dá p/ checar com segurança.
-        # ⚠️ NÃO confundir com COUNT(*): o `*` de função NÃO é projeção e não deve cegar o check
-        # (senão toda query com COUNT(*) — meia TPC-DS — escapa do lint). Só star direto na projeção.
+        # CHECK 2 (ambiguous / out-of-scope column) via sqlglot.qualify — guarded, fail-open.
+        # PROJECTION SELECT * → incomplete column resolution, cannot be checked safely.
+        # Do NOT confuse with COUNT(*): a function's `*` is NOT a projection and must not blind the check
+        # (otherwise every query with COUNT(*) — half of TPC-DS — escapes the lint). Only a direct star in the projection.
         def _has_projection_star(node) -> bool:
             for sel in node.find_all(exp.Select):
                 for e in sel.expressions:
@@ -810,49 +810,49 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
             if "ambiguous" in m:
                 return False, (f"ambiguous column reference — qualify EVERY column with its table/alias "
                                f"(e.g. t.col). Detail: {str(e)[:120]}")
-            # sqlglot 30.x: "could not be resolved" cobre coluna desconhecida E ambígua (resolve falhando)
+            # sqlglot 30.x: "could not be resolved" covers an unknown AND an ambiguous column (resolve failing)
             if any(k in m for k in ("could not be resolved", "unknown column", "cannot automatically join", "not found")):
                 return False, (f"a column could not be resolved — it is NOT produced by any in-scope table/CTE, "
                                f"OR it is ambiguous (present in >1 source). Make sure the CTE/table that should "
                                f"produce it SELECTs it, and qualify it with its alias. Detail: {str(e)[:140]}")
-            return True, ""  # qualquer outro erro do otimizador → fail-open
+            return True, ""  # any other optimizer error → fail-open
         return True, ""
 
     def precheck_semantic_preservation(self, original: str, rewrite: str) -> tuple[bool, str]:
-        """Pré-check FORMAL de preservação semântica (`[4]`, opt-in `SEMANTIC_PRECHECK`) — barra ANTES de
-        executar as reescritas provadamente NÃO-equivalentes. Diferente do `lint_self_consistency` (que só
-        olha a reescrita e pergunta "é auto-consistente?"), este COMPARA original × reescrita e pergunta
-        "preservou o que não podia mudar?".
+        """FORMAL semantic-preservation pre-check (`[4]`, opt-in `SEMANTIC_PRECHECK`) — blocks, BEFORE
+        execution, the provably NON-equivalent rewrites. Unlike `lint_self_consistency` (which only
+        looks at the rewrite and asks "is it self-consistent?"), this one COMPARES original × rewrite and asks
+        "did it preserve what could not change?".
 
-        Os 3 modos são DERIVADOS dos 12 `equivalence_failed` medidos no aided-MySQL (2026-07-19) — não
-        inventados. Todos são erros de RACIOCÍNIO do coder, agnósticos de engine (o cloud potente comete):
-          M1  LIMIT atravessando fronteira de agregação — o coder copia o LIMIT externo p/ dentro de uma
-              CTE/subquery (q96: LIMIT dentro do derived → COUNT(*) conta 100; q38: LIMIT em cada ramo do
-              INTERSECT). Regra: LIMIT em escopo INTERNO que o original não tinha em escopo interno.
-          M2a tabela-base DERRUBADA — join do original ausente na reescrita (q63: perdeu `store`).
-          M2b auto-join COLAPSADO — tabela usada em DOIS papéis no original (ex.: endereço-de-devolução na
-              CTE × endereço-atual no outer) reduzida a UM na reescrita → o predicado externo passa a
-              filtrar o papel errado (q30). Só dispara quando o original REALMENTE a usa 2+ vezes.
-          M3  window-sobre-agregado ACHATADA — `AVG(SUM(x)) OVER (...)` vira `AVG(x)` com GROUP BY, o que
-              muda o NÍVEL de agregação (q63: média dos preços brutos ≠ média das somas mensais).
+        The 3 modes are DERIVED from the 12 `equivalence_failed` measured in aided-MySQL (2026-07-19) — not
+        invented. All of them are coder REASONING errors, engine-agnostic (the powerful cloud model makes them too):
+          M1  LIMIT crossing an aggregation boundary — the coder copies the outer LIMIT into a
+              CTE/subquery (q96: LIMIT inside the derived table → COUNT(*) counts 100; q38: LIMIT on each branch of the
+              INTERSECT). Rule: LIMIT in an INNER scope where the original had no inner-scope LIMIT.
+          M2a base table DROPPED — a join from the original is absent in the rewrite (q63: lost `store`).
+          M2b self-join COLLAPSED — a table used in TWO roles in the original (e.g. return address in the
+              CTE × current address in the outer query) reduced to ONE in the rewrite → the outer predicate starts
+              filtering the wrong role (q30). Only fires when the original REALLY uses it 2+ times.
+          M3  window-over-aggregate FLATTENED — `AVG(SUM(x)) OVER (...)` becomes `AVG(x)` with GROUP BY, which
+              changes the aggregation LEVEL (q63: average of raw prices ≠ average of monthly sums).
 
-        Devolve (ok, mensagem cirúrgica) no mesmo contrato do lint. **FAIL-OPEN e conservador por projeto:**
-        é lever de EFICIÊNCIA — deve barrar cedo o que o S=1 barraria depois, NUNCA mudar o land-set. Um
-        falso-positivo custa uma re-tentativa do writer; o S=1 segue como autoridade final."""
+        Returns (ok, surgical message) under the same contract as the lint. **FAIL-OPEN and conservative by design:**
+        it is an EFFICIENCY lever — it should block early what S=1 would block later, NEVER change the land set. A
+        false positive costs one writer retry; S=1 remains the final authority."""
         d = self.sqlglot_dialect()
         try:
             o_ast = sqlglot.parse_one(original, dialect=d)
             r_ast = sqlglot.parse_one(rewrite, dialect=d)
         except Exception:
-            return True, ""  # não-parseável → fluxo mecânico normal julga
+            return True, ""  # unparseable → the normal mechanical flow judges
 
         def _inner_limits(ast) -> int:
-            """LIMIT que NÃO está no SELECT raiz (o LIMIT de topo é legítimo e quase universal na TPC-DS)."""
+            """LIMIT that is NOT in the root SELECT (the top-level LIMIT is legitimate and nearly universal in TPC-DS)."""
             root = ast.find(exp.Select)
             return sum(1 for s in ast.find_all(exp.Select) if s is not root and s.args.get("limit"))
 
-        # M1 — LIMIT empurrado p/ escopo interno que o original não tinha. Alta precisão: só dispara quando
-        # o original tem ZERO limits internos e a reescrita tem ≥1 (introdução pura, não movimentação).
+        # M1 — LIMIT pushed into an inner scope the original did not have. High precision: only fires when
+        # the original has ZERO inner limits and the rewrite has ≥1 (pure introduction, not a move).
         if _inner_limits(r_ast) > 0 and _inner_limits(o_ast) == 0:
             return False, (
                 "you introduced a LIMIT inside a subquery/CTE. The ORIGINAL has no inner LIMIT — truncating "
@@ -861,7 +861,7 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
             )
 
         def _tbl_counts(ast) -> dict[str, int]:
-            """Quantas vezes cada tabela BASE é referenciada (CTEs definidos aqui não contam como base)."""
+            """How many times each BASE table is referenced (CTEs defined here do not count as base tables)."""
             ctes = {c.alias.lower() for c in ast.find_all(exp.CTE) if c.alias}
             out: dict[str, int] = {}
             for t in ast.find_all(exp.Table):
@@ -871,7 +871,7 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
             return out
 
         o_tbl, r_tbl = _tbl_counts(o_ast), _tbl_counts(r_ast)
-        # M2a — tabela-base do original SUMIU. Derrubar um join quase sempre multiplica/solta linhas.
+        # M2a — a base table of the original DISAPPEARED. Dropping a join almost always multiplies/loses rows.
         missing = sorted(set(o_tbl) - set(r_tbl))
         if missing:
             return False, (
@@ -879,7 +879,7 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
                 f"joins. Removing a join changes the result set (rows multiply or filters vanish). Keep EVERY "
                 f"base table of the ORIGINAL, with its join condition."
             )
-        # M2b — auto-join colapsado: a tabela aparecia em 2+ PAPÉIS no original e virou 1 na reescrita.
+        # M2b — collapsed self-join: the table appeared in 2+ ROLES in the original and became 1 in the rewrite.
         for t, n in o_tbl.items():
             if n >= 2 and r_tbl.get(t, 0) < n:
                 return False, (
@@ -889,37 +889,37 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
                     f"of `{t}` separate, with the predicate attached to the SAME occurrence as in the ORIGINAL."
                 )
 
-        # ❌ M3 (window-sobre-agregado achatada) foi IMPLEMENTADO E REMOVIDO — registro do porquê, p/ não
-        # voltar: a regra "original tem AVG(SUM(x)) OVER(...) e a reescrita não tem window ⇒ mudou o nível de
-        # agregação" deu FALSO-POSITIVO num LAND REAL (TPC-DS q63, +80%, S=1 ✓ nos dois stores MySQL). Achatar
-        # a window PODE ser correto — a agregação em dois passos explícita (GROUP BY + JOIN no nível de cima)
-        # é justamente a decorrelação válida. O erro do q63-que-falhou não foi achatar, foi achatar no nível
-        # ERRADO (média dos preços brutos × média das somas), e isso NÃO é estaticamente separável do caso
-        # correto sem resolver a semântica do GROUP BY. Fica com o S=1. Contrato do lever = zero falso-positivo.
+        # M3 (flattened window-over-aggregate) was IMPLEMENTED AND REMOVED — a record of why, so it does not
+        # come back: the rule "original has AVG(SUM(x)) OVER(...) and the rewrite has no window ⇒ it changed the
+        # aggregation level" gave a FALSE POSITIVE on a REAL LAND (TPC-DS q63, +80%, S=1 on both MySQL stores). Flattening
+        # the window CAN be correct — the explicit two-step aggregation (GROUP BY + JOIN at the upper level)
+        # is precisely the valid decorrelation. The error of the q63 that failed was not flattening, it was flattening at the
+        # WRONG level (average of raw prices × average of sums), and that is NOT statically separable from the
+        # correct case without resolving the GROUP BY semantics. Left to S=1. Lever contract = zero false positives.
         return True, ""
 
     def dialect_rule_map(self) -> list[tuple[tuple[str, ...], str]]:
-        """Mapa (assinatura-do-erro → regra corretiva) do engine. Vazio na base; cada engine sobrescreve com
-        o que o SEU parser rejeita. A assinatura são tokens do erro DO PRÓPRIO SGBD (código + trecho da
-        mensagem), NUNCA algo do nosso benchmark — é isso que torna o disparo reativo ao engine."""
+        """Engine map (error signature → corrective rule). Empty in the base; each engine overrides it with
+        what ITS parser rejects. The signature is tokens of the DBMS's OWN error (code + message
+        snippet), NEVER something from our benchmark — that is what makes the firing reactive to the engine."""
         return []
 
     def dialect_rules(self, errors: list[str] | None = None) -> str:
-        """Regras de DIALETO p/ o writer — o lever D (`DIALECT_HINTS`). NÃO confundir com `syntax_hint()`,
-        que é parity de BASELINE (estrutura da linguagem, dada a TODOS os braços): estas são regras
-        CORRETIVAS, e só entram com o lever ligado.
+        """DIALECT rules for the writer — lever D (`DIALECT_HINTS`). NOT to be confused with `syntax_hint()`,
+        which is BASELINE parity (language structure, given to ALL arms): these are CORRECTIVE
+        rules, and they only go in with the lever on.
 
-        DOIS MODOS, porque medem coisas diferentes (ver next_steps → "Degraus do D"):
-          `on`      REATIVO (degrau 2, default) — injeta SÓ a regra cuja assinatura de erro o ENGINE acabou
-                    de emitir. Não assume quais erros vão aparecer: o gatilho é o SGBD, não a nossa amostra
-                    de 21 queries. Na 1ª tentativa (sem erro ainda) não injeta nada — a regra entra no retry,
-                    que é exatamente onde o writer tem informação pra usar.
-          `blanket` TETO (degrau 1) — injeta TODAS as regras sempre. ⚠️ ENVIESADO por construção: a lista foi
-                    escrita a partir dos erros observados AQUI, então é o caso mais generoso possível. Serve
-                    p/ medir o TETO ("conhecimento de dialeto vale alguma coisa?"), NÃO é implantável. Se nem
-                    o blanket mover os `mechanics`, o ramo inteiro morre barato.
-        Nenhum dos dois é a resposta de produção — essa é o degrau 3 (RAG sobre a doc oficial do SGBD, [1c]),
-        que cobre código de erro que nunca vimos."""
+        TWO MODES, because they measure different things (see next_steps → "Rungs of D"):
+          `on`      REACTIVE (rung 2, default) — injects ONLY the rule whose error signature the ENGINE has just
+                    emitted. It does not assume which errors will show up: the trigger is the DBMS, not our sample
+                    of 21 queries. On the 1st attempt (no error yet) it injects nothing — the rule goes in on the retry,
+                    which is exactly where the writer has information to use.
+          `blanket` CEILING (rung 1) — injects ALL the rules always. BIASED by construction: the list was
+                    written from the errors observed HERE, so it is the most generous case possible. It serves
+                    to measure the CEILING ("is dialect knowledge worth anything?"), it is NOT deployable. If not even
+                    blanket moves the `mechanics`, the whole branch dies cheaply.
+        Neither is the production answer — that is rung 3 (RAG over the DBMS's official docs, [1c]),
+        which covers error codes we have never seen."""
         rules = self.dialect_rule_map()
         if not rules:
             return ""
@@ -940,19 +940,19 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         ) + "".join(picked)
 
     def build_strategy_decision_prompt(self, raw_query: str, explain: dict, hw_hints: dict, prev_strategy: str | None = None, prev_why: str | None = None, schema_context: str = "") -> str:
-        """Modo 2-agentes: o architect DECIDE a estratégia (lista NL-estruturada, sem SQL) a partir do PLANO.
-        Específico (target exato + transformação). Em re-estratégia, recebe a anterior + por que falhou.
-        `schema_context` (B-find, opt-in SCHEMA_LINKING_FIND): colunas reais + join-keys → o FIND mira melhor
-        (targeting de coluna/chave), não só o WRITE. Vazio = FIND decide só do PLANO (comportamento antigo)."""
-        # ⚠️ REESCRITO 29/08 (pedido da usuária: "esse prompt tá muito mal escrito... tira esse plan
-        # hints e fala olhe pra consulta e pro schema e pronto"). O texto anterior era:
+        """2-agent mode: the architect DECIDES the strategy (NL-structured list, no SQL) from the PLAN.
+        Specific (exact target + transformation). On re-strategy, it receives the previous one + why it failed.
+        `schema_context` (B-find, opt-in SCHEMA_LINKING_FIND): real columns + join keys → the FIND targets better
+        (column/key targeting), not just the WRITE. Empty = the FIND decides from the PLAN only (old behavior)."""
+        # REWRITTEN 29/08 (the user's request: "this prompt is very badly written... drop these plan
+        # hints and just say look at the query and at the schema, that's it"). The previous text was:
         #     "Execution plan unavailable: withheld for ablation (PLAN_HINTS=off) — optimize from the
         #      query STRUCTURE + schema only"
-        # Dois defeitos: (1) prometia um **schema** que, com SCHEMA_LINKING=off, NÃO ia no prompt —
-        # instrução apontando para algo ausente, que num 8B plausivelmente puxa alucinação de coluna
-        # (o `mechanics_failed` é 63-69% nas células de writer local); (2) vazava vocabulário do
-        # experimento ("ablation", "PLAN_HINTS") para dentro da tarefa do modelo.
-        # Agora: quando o plano é retido, o bloco fica VAZIO — o prompt simplesmente não fala de plano.
+        # Two defects: (1) it promised a **schema** that, with SCHEMA_LINKING=off, did NOT go into the prompt —
+        # an instruction pointing at something absent, which in an 8B plausibly pulls in column hallucination
+        # (`mechanics_failed` is 63-69% in the local-writer cells); (2) it leaked experiment vocabulary
+        # ("ablation", "PLAN_HINTS") into the model's task.
+        # Now: when the plan is withheld, the block is EMPTY — the prompt simply does not talk about a plan.
         plan = (f"Physical Execution Plan:\n{explain['plan']}\n\n" if not explain.get("error") else "")
         # PLAN_HINTS ablation: withheld plan → swap the plan-reading instructions for STRUCTURE-only ones
         # (same non-prescriptive discipline). ON-PATH (plan present) is BYTE-IDENTICAL to before.
@@ -963,8 +963,8 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         # not). Now the find_line mirrors the raw prompt's non-prescriptive evidence-reading (which OPERATIONS
         # are expensive / query-shape cost drivers), naming no technique or pattern → symmetric with raw.
         if explain.get("error"):
-            # ⚠️ O que o modelo é mandado LER tem de bater com o que ele RECEBE. Sem plano, a fonte é a
-            # query — e o schema SÓ é citado se o bloco de schema estiver de fato no prompt.
+            # What the model is told to READ has to match what it RECEIVES. Without a plan, the source is the
+            # query — and the schema is ONLY mentioned if the schema block is actually in the prompt.
             _has_schema = bool(schema_context)
             read_src = "the QUERY and its SCHEMA" if _has_schema else "the QUERY"
             find_line = ("identify what likely drives the cost from the query shape (subqueries evaluated "
@@ -1005,7 +1005,7 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         )
         # rewrite-focus (RW, opt-in REWRITE_FOCUS): scope the FIND to REWRITE only. Without it the architect
         # deflects to "add an index" as a strategy — but the coder writes SQL, not DDL → it can't act → no_gain
-        # (measured on MySQL M3: perde q18/q25/q69 pro desvio-pro-índice). Indexes are a SEPARATE advisor's job
+        # (measured on MySQL M3: loses q18/q25/q69 to the deflect-to-index). Indexes are a SEPARATE advisor's job
         # (index_advisor), already gated in the router. Agnostic (shared PG+MySQL prompt); names no technique.
         rwfocus = (
             "- Do NOT propose adding indexes, DDL, or \"CREATE INDEX\" — the rewrite is SQL-only, and indexes "
@@ -1020,15 +1020,15 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
                                                     learned=learned, rwfocus=rwfocus, schema=schema)
 
     def build_strategy_prompt(self, original: str, broken: str) -> str:
-        """Degrau 4: the FIND-agent (reasoning model) articulates the botch's optimization strategy IN WORDS
+        """Rung 4: the FIND-agent (reasoning model) articulates the botch's optimization strategy IN WORDS
         (no SQL) — QUITE's first agent. Fed to build_generate_prompt so the coder writes fresh from the
         strategy instead of patching the broken SQL."""
         return _SQL_STRATEGY_PROMPT.format(original=original, broken=broken)
 
     def build_generate_prompt(self, original: str, strategy: str, errors: list[str], history: str = "", cot: bool = False, schema_context: str = "") -> str:
-        """Degrau 4: the WRITE-agent (coder) writes the rewrite FROM SCRATCH given (original + strategy) —
+        """Rung 4: the WRITE-agent (coder) writes the rewrite FROM SCRATCH given (original + strategy) —
         does NOT see the broken SQL, so it can't inherit its mess. `cot` adds the reason-then-write tail.
-        `schema_context` = schema-linking (colunas reais das tabelas) p/ o writer não alucinar coluna."""
+        `schema_context` = schema-linking (real table columns) so the writer does not hallucinate a column."""
         err = "\n".join(self.sanitize_corrector_errors(errors))
         # ENGINE PARITY (fix 2026-07-03): the WRITER writes the SQL, so it MUST get the same dialect
         # scaffolding the solo/raw architect had when IT wrote SQL — db_version + syntax_hint. Before, this
@@ -1037,26 +1037,26 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         # lever (no "cannot do FILTER→CASE" rules here — those stay a separate aided-local A/B).
         _db = self.db_version()
         dialect = (f"Target database: {_db}\n" if _db else "") + self.syntax_hint() + "\n\n"
-        # Lever D: regras corretivas do engine, DEPOIS do syntax_hint de baseline. No modo REATIVO (default)
-        # `errors` é o gatilho — só entra a regra cuja assinatura o SGBD acabou de emitir; sem erro, nada.
+        # Lever D: the engine's corrective rules, AFTER the baseline syntax_hint. In REACTIVE mode (default)
+        # `errors` is the trigger — only the rule whose signature the DBMS has just emitted goes in; no error, nothing.
         if os.getenv("DIALECT_HINTS", "off").strip().lower() not in ("", "off", "0", "false", "no"):
             _dr = self.dialect_rules(errors)
             if _dr:
                 dialect += _dr + "\n"
-        # Lever SEM (`SEMANTIC_GUARD=on`): checklist de PRESERVAÇÃO no WRITE — espelho do REWRITE_FOCUS (que
-        # escopa o FIND). Derivado dos modos de não-equivalência MEDIDOS no aided-MySQL (os 12 equiv-fail,
-        # 2026-07-19): LIMIT atravessando agregação (q96/q38), predicado empurrado p/ a ocorrência errada de
-        # uma tabela reusada (q30/q81), join derrubado (q63). São erros de RACIOCÍNIO, agnósticos de engine —
-        # por isso o texto não nomeia engine, benchmark, tabela nem técnica.
-        # ⚠️ ESCOPO DELIBERADO — só o modo M1 (LIMIT interno). Os outros modos medidos (M2 predicado na
-        # ocorrência errada de tabela reusada · OR→UNION ALL · M3 nível de agregação) foram RETIRADOS do
-        # checklist de propósito: a auditoria de `adherence` mostrou 12/12 dos equiv-fail marcados ADHERENT,
-        # e várias ESTRATÉGIAS do architect prescreviam literalmente a transformação que quebrou (q30/q81
-        # "Filter customer_address Early in CTE"; q63/q85 "Split the OR condition"). Ou seja: o erro nasce no
-        # FIND, e o coder obedeceu. Instruir o coder a DESOBEDECER a estratégia contaminaria a medição do
-        # FIND do modelo leve (um land futuro seria "o 8B achou" ou "o coder cloud consertou o 8B"?) — que é
-        # justamente a claim que o Paper 1 sustenta. Esses modos ficam como LIMITAÇÃO MEDIDA do FIND.
-        # O M1 não tem esse conflito: nenhuma estratégia pediu LIMIT — é desleixo puro do WRITE.
+        # Lever SEM (`SEMANTIC_GUARD=on`): PRESERVATION checklist in the WRITE — mirror of REWRITE_FOCUS (which
+        # scopes the FIND). Derived from the non-equivalence modes MEASURED in aided-MySQL (the 12 equiv-fail,
+        # 2026-07-19): LIMIT crossing an aggregation (q96/q38), predicate pushed onto the wrong occurrence of
+        # a reused table (q30/q81), dropped join (q63). They are REASONING errors, engine-agnostic —
+        # which is why the text names no engine, benchmark, table or technique.
+        # DELIBERATE SCOPE — only mode M1 (inner LIMIT). The other measured modes (M2 predicate on the
+        # wrong occurrence of a reused table · OR→UNION ALL · M3 aggregation level) were REMOVED from the
+        # checklist on purpose: the `adherence` audit showed 12/12 of the equiv-fail marked ADHERENT,
+        # and several of the architect's STRATEGIES literally prescribed the transformation that broke (q30/q81
+        # "Filter customer_address Early in CTE"; q63/q85 "Split the OR condition"). That is: the error is born in the
+        # FIND, and the coder obeyed. Instructing the coder to DISOBEY the strategy would contaminate the measurement of the
+        # light model's FIND (would a future land be "the 8B found it" or "the cloud coder fixed the 8B"?) — which is
+        # precisely the claim that Paper 1 supports. Those modes remain as a MEASURED LIMITATION of the FIND.
+        # M1 does not have that conflict: no strategy asked for a LIMIT — it is pure WRITE sloppiness.
         semguard = (
             "\nPRESERVATION CHECKLIST — the rewrite is only valid if this holds:\n"
             "- Do NOT add a LIMIT anywhere the ORIGINAL does not have one. A LIMIT inside a subquery/CTE "
@@ -1072,17 +1072,17 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         )
 
     def build_adherence_prompt(self, strategy: str, original: str, rewrite: str) -> str:
-        """Juiz de ADERÊNCIA (LLM-as-judge): o writer escreveu a TÉCNICA que o architect DECIDIU, ou
-        re-otimizou por conta própria? Protege a atribuição do teto (FIND-qwen / WRITE-cloud). Ignora ops
-        de índice/DDL da estratégia (o writer não cria índice). Saída: 1ª linha ADHERENT|DEVIATED + razão."""
+        """ADHERENCE judge (LLM-as-judge): did the writer write the TECHNIQUE the architect DECIDED, or
+        re-optimize on its own? Protects the ceiling attribution (FIND-qwen / WRITE-cloud). Ignores index/DDL
+        ops in the strategy (the writer does not create indexes). Output: 1st line ADHERENT|DEVIATED + reason."""
         return _SQL_ADHERENCE_PROMPT.format(strategy=strategy, original=original, rewrite=rewrite)
 
     def relevant_schema_block(self, *sqls: str) -> str:
-        """Schema-linking DETERMINÍSTICO (sem embedding): das tabelas referenciadas nos SQLs dados —
-        (1) as COLUNAS reais (o que EXISTE → ataca alucinar/renomear coluna) + (2) as JOIN KEYS / FKs
-        ENTRE essas tabelas (COMO conectá-las → ataca erro de ESCOPO/colocação de join, ex. q30 jogou
-        ca_state num CTE sem caminho até customer_address). Uma única chamada a extract_schema (usa os
-        DOIS retornos: tabelas + relations). Vazio se não parsear ou não houver tabela conhecida."""
+        """DETERMINISTIC schema-linking (no embedding): from the tables referenced in the given SQLs —
+        (1) the real COLUMNS (what EXISTS → attacks hallucinating/renaming a column) + (2) the JOIN KEYS / FKs
+        BETWEEN those tables (HOW to connect them → attacks SCOPE/join-placement errors, e.g. q30 threw
+        ca_state into a CTE with no path to customer_address). A single call to extract_schema (uses BOTH
+        return values: tables + relations). Empty if it does not parse or there is no known table."""
         try:
             tabs_meta, rels = self.extract_schema()
         except Exception:
@@ -1095,7 +1095,7 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         if not cols:
             return ""
         block = "AVAILABLE COLUMNS (these exist — use ONLY these, never invent a column):\n" + "\n".join(cols)
-        # JOIN KEYS: só arestas em que AMBAS as tabelas estão na query (não poluir com o schema inteiro)
+        # JOIN KEYS: only edges in which BOTH tables are in the query (do not pollute with the whole schema)
         edges, seen = [], set()
         for r in rels:
             ft, tt = r.get("from_table"), r.get("to_table")
@@ -1164,23 +1164,23 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         LATERAL->derived PASS, table-swap FAIL) + the qwen audit sample (q51/q63 reverts FAIL)."""
         tb, tr = self._base_tables(broken), self._base_tables(repaired)
         if tb is None or tr is None:
-            return None, "não-parseável (um dos lados) → fallback Jaccard"
+            return None, "unparseable (one of the sides) → Jaccard fallback"
         if tb != tr:
-            return False, f"tabelas mudaram (±{sorted(tb ^ tr)}) → técnica diferente"
+            return False, f"tables changed (±{sorted(tb ^ tr)}) → different technique"
         if self.has_correlated_subquery(repaired) and not self.has_correlated_subquery(broken):
-            return False, "reparo ADICIONOU correlação → re-otimizou (FIND mudou)"
+            return False, "repair ADDED correlation → re-optimized (FIND changed)"
         if original:
             import difflib
             _n = lambda s: re.sub(r"\s+", " ", (s or "").strip().lower())
             sim_botch = difflib.SequenceMatcher(None, _n(repaired), _n(broken)).ratio()
             sim_orig = difflib.SequenceMatcher(None, _n(repaired), _n(original)).ratio()
             if sim_orig > sim_botch + 0.05:
-                return False, (f"reparo mais perto do ORIGINAL ({sim_orig:.2f}) que do botch ({sim_botch:.2f}) "
-                               f"→ reverteu/reconstruiu (técnica do modelo NÃO preservada)")
-        return True, "técnica preservada (mesmas tabelas; não re-correlacionou; não reverteu)"
+                return False, (f"repair closer to the ORIGINAL ({sim_orig:.2f}) than to the botch ({sim_botch:.2f}) "
+                               f"→ reverted/reconstructed (model's technique NOT preserved)")
+        return True, "technique preserved (same tables; did not re-correlate; did not revert)"
 
     def equivalence_diff(self, ref_rows: list[str] | None, cand_rows: list[str] | None) -> str | None:
-        """Degrau 2 (`RICH_EQUIVALENCE_FEEDBACK`): PRIVACY-SAFE rich feedback on an S≠1 failure — tells
+        """Rung 2 (`RICH_EQUIVALENCE_FEEDBACK`): PRIVACY-SAFE rich feedback on an S≠1 failure — tells
         the coder WHAT diverges (cardinality + set-shape) so it can fix the right thing, instead of the
         bare 'returns different rows'. Counterexample-guided repair (Wang et al. 2018, Execution-Guided
         Decoding) WITHIN the privacy pillar: we diff the actual sampled rows IN OUR PROCESS but emit only
@@ -1192,8 +1192,8 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
             return None
         n_ref, n_cand = len(ref_rows), len(cand_rows)
         ref_set, cand_set = set(ref_rows), set(cand_rows)
-        missing = len(ref_set - cand_set)   # estão no original, sumiram no reparo
-        extra = len(cand_set - ref_set)     # apareceram no reparo, não no original
+        missing = len(ref_set - cand_set)   # in the original, gone from the repair
+        extra = len(cand_set - ref_set)     # appeared in the repair, not in the original
         dup_ref, dup_cand = n_ref - len(ref_set), n_cand - len(cand_set)
         head = (f"result-set mismatch (S≠1) — amostra ordenada de até 100 linhas: "
                 f"original={n_ref}, sua reescrita={n_cand}.")
@@ -1793,7 +1793,7 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         #   READING: run the same queries under both orders. Same recommendations => capacity.
         # Different recommendations => positional bias, and we declare it with a measured magnitude
         # instead of as an unquantified threat.
-        #   ⛔ DEFAULT IS UNCHANGED ORDER. This is a probe lever, never a campaign setting: flipping it
+        #   DEFAULT IS UNCHANGED ORDER. This is a probe lever, never a campaign setting: flipping it
         # mid-campaign would make two halves of a cell incomparable.
         if os.getenv("SCHEMA_ORDER", "").strip().lower() == "reverse":
             relevant = list(reversed(relevant))

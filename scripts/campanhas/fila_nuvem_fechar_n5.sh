@@ -17,7 +17,7 @@ _saldo(){
 _check_saldo(){
   local s; s=$(_saldo); log "   balance: US\$ ${s:-?}"
   if [ -n "${s:-}" ] && [ "$(echo "$s < 1.00" | bc -l 2>/dev/null)" = "1" ]; then
-    log "⛔ BALANCE BELOW US\$ 1.00 — stopping BEFORE spending."; exit 9
+    log "BALANCE BELOW US\$ 1.00 — stopping BEFORE spending."; exit 9
   fi
 }
 _ocupada(){
@@ -33,12 +33,12 @@ log "waiting for the machine (offpeak holds the spend until the cheap window)"
 while _ocupada; do sleep 300; done
 
 _check_saldo
-log "1/4 ⭐ C1 · TPC-DS/PG — close out q11 (1 run, to reach 5)"
+log "1/4 C1 · TPC-DS/PG — close out q11 (1 run, to reach 5)"
 ONLY="q11" bash "$O" bash "$P" qwen deepseek-v4-flash 5
 log "   C1 exit=$? · balance: US\$ $(_saldo)"
 
 _check_saldo
-log "2/4 ⭐ C2 · ceiling (flash finds) — close out q73 (1 run, to reach 5)"
+log "2/4 C2 · ceiling (flash finds) — close out q73 (1 run, to reach 5)"
 ONLY="q73" bash "$O" bash "$P" cloud deepseek-v4-flash 5
 log "   C2 exit=$? · balance: US\$ $(_saldo)"
 
@@ -48,7 +48,7 @@ bash "$O" bash "$P" mistral deepseek-v4-flash 3
 _RC=$?
 log "   P1-1b exit=$_RC · balance: US\$ $(_saldo)"
 if [ "$_RC" -ne 0 ]; then
-  log "###### ⛔ P1-1b FAILED (rc=$_RC) — STOPPING to investigate ######"; exit "$_RC"
+  log "###### P1-1b FAILED (rc=$_RC) — STOPPING to investigate ######"; exit "$_RC"
 fi
 
 _check_saldo

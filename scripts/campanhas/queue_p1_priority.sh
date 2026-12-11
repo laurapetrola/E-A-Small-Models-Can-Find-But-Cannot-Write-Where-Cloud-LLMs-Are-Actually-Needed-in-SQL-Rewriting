@@ -11,10 +11,10 @@ log(){ echo "[$(date +%d/%m\ %H:%M:%S)] $*" | tee -a "$LOG"; }
 O=scripts/campanhas/offpeak.sh
 
 log "###### P1 PRIORITIZED — plan-verdict contingency ######"
-log "⚠️ MySQL/TPC-DS and B+B2 CANCELLED (they existed only to measure the plan) — US\$ 19.38 freed"
+log "MySQL/TPC-DS and B+B2 CANCELLED (they existed only to measure the plan) — US\$ 19.38 freed"
 while ps -eo stat,args --no-headers | grep "[r]un_matrix.py" | grep -qv "^T"; do sleep 120; done
 
-log "⭐ C3 — monolithic (1 agent) in the P1 regime, n=5"
+log "C3 — monolithic (1 agent) in the P1 regime, n=5"
 bash "$O" bash scripts/campanhas/control_monolithic.sh 5 \
    q1 q3 q7 q9 q11 q18 q25 q27 q28 q30 q38 q40 q51 q63 q69 q73 q81 q84 q85 q88 q96
 log "  C3 exit=$?"

@@ -53,7 +53,7 @@ for cont in tpcds-mysql tpcds-mysql-sf1 imdb-mysql; do
         where m.LOCK_STATUS='GRANTED' and p.command='Sleep' and p.time > 300" 2>/dev/null)
     for id in $idle; do
       timeout 15 docker exec "$cont" mysql -uroot -p"$pw" -e "KILL $id;" >/dev/null 2>&1 \
-        && { total=$((total+1)); echo "  ⚠️ $cont: IDLE session $id holding a metadata lock — terminated"; }
+        && { total=$((total+1)); echo "  $cont: IDLE session $id holding a metadata lock — terminated"; }
     done
   for db in tpcds imdb; do
     idx=$(timeout 20 docker exec "$cont" mysql -uroot -p"$pw" -N -e \
@@ -62,10 +62,10 @@ for cont in tpcds-mysql tpcds-mysql-sf1 imdb-mysql; do
     for pair in $idx; do
       t="${pair%%|*}"; i="${pair##*|}"
       timeout 20 docker exec "$cont" mysql -uroot -p"$pw" -e "DROP INDEX \`$i\` ON $db.\`$t\`;" >/dev/null 2>&1 \
-        && echo "  ⚠️ orphaned simulation index removed: $db.$t.$i"
+        && echo "  orphaned simulation index removed: $db.$t.$i"
     done
   done
 done
 
-[ "$total" -gt 0 ] && echo "  ⚠️ $total orphan query(ies) terminated before starting the cell"
+[ "$total" -gt 0 ] && echo "  $total orphan query(ies) terminated before starting the cell"
 exit 0

@@ -2,6 +2,10 @@
 
 Submitted to **EDBT 2027**, Experiments & Analysis track.
 
+**EDBT 2027 revision.** The data and code added for the revision (complete-result gate, uninformed-writer
+control, W2 window control, SQLStorm sample) are described in
+[documentation/experiments/revision_edbt27/README.md](documentation/experiments/revision_edbt27/README.md).
+
 This artifact contains the measurement harness, the query workloads, every execution record behind
 the paper, and the scripts that regenerate every figure and table from those records.
 

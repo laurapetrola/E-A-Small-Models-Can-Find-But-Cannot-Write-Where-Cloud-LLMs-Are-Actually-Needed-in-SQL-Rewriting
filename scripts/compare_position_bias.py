@@ -12,7 +12,7 @@ READING
     same targets  -> capacity: the bias does not operate here, and the threat is DISCHARGED
     different     -> positional bias, now with a MEASURED magnitude instead of an unquantified caveat
 
-⚠️ Compares the SET of recommended (table, column) pairs per query, not the order they came in:
+Compares the SET of recommended (table, column) pairs per query, not the order they came in:
    the order of the answer is not the claim — which columns were chosen is.
 """
 import glob
@@ -60,7 +60,7 @@ for h in common:
     only_a, only_b = A - B, B - A
     same = not only_a and not only_b
     iguais += same
-    v = "✅ identical" if same else "⚠️ DIVERGE"
+    v = "identical" if same else "DIVERGE"
     print(f"  {names.get(h, h[:7]):<7} {len(A):>7} {len(B):>8} {len(only_a):>11} {len(only_b):>12}  {v}")
     if not same:
         for t, c in sorted(only_a):

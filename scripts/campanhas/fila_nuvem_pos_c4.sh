@@ -15,7 +15,7 @@ _saldo(){
 _check_saldo(){
   local s; s=$(_saldo); log "   balance: US\$ ${s:-?}"
   if [ -n "${s:-}" ] && [ "$(echo "$s < 1.00" | bc -l 2>/dev/null)" = "1" ]; then
-    log "⛔ BALANCE BELOW US\$ 1.00 — stopping BEFORE spending."; exit 9
+    log "BALANCE BELOW US\$ 1.00 — stopping BEFORE spending."; exit 9
   fi
 }
 _ocupada(){
@@ -32,7 +32,7 @@ while _ocupada; do sleep 300; done
 log "machine free — taking over"
 
 _check_saldo
-log "1/3 ⭐ I-MY · IMDb · MySQL — aided-cloud, 13 queries x3 (4th QUADRANT)"
+log "1/3 I-MY · IMDb · MySQL — aided-cloud, 13 queries x3 (4th QUADRANT)"
 BENCH=imdb bash "$O" bash "$P" qwen deepseek-v4-flash 3 mysql
 log "   I-MY exit=$?  · balance: US\$ $(_saldo)"
 

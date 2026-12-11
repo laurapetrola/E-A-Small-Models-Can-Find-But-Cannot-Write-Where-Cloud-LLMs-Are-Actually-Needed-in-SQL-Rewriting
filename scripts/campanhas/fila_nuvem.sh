@@ -20,7 +20,7 @@ _check_saldo(){
   local s; s=$(_saldo)
   log "   balance: US\$ ${s:-?}"
   if [ -n "${s:-}" ] && [ "$(echo "$s < 1.00" | bc -l 2>/dev/null)" = "1" ]; then
-    log "⛔ BALANCE BELOW US\$ 1.00 — stopping the queue BEFORE spending. Top up and relaunch."
+    log "BALANCE BELOW US\$ 1.00 — stopping the queue BEFORE spending. Top up and relaunch."
     exit 9
   fi
 }
@@ -42,7 +42,7 @@ log "machine free (no local run_matrix running) — taking over"
 
 _check_saldo
 _S_ANTES=$(_saldo)
-log "1/4 ⭐ C4 · TPC-DS · MySQL — aided-cloud, 16 queries x3 (HEADLINE · 3rd rung of the ladder)"
+log "1/4 C4 · TPC-DS · MySQL — aided-cloud, 16 queries x3 (HEADLINE · 3rd rung of the ladder)"
 log "   balance BEFORE the leg: US\$ ${_S_ANTES:-?}"
 ONLY="q1 q3 q5 q7 q9 q11 q18 q25 q27 q30 q38 q63 q67 q69 q85 q96" \
   bash "$O" bash "$P" qwen deepseek-v4-flash 3 mysql
@@ -51,7 +51,7 @@ _S_DEPOIS=$(_saldo)
 log "   balance AFTER: US\$ ${_S_DEPOIS:-?}  · spent on the leg: US\$ $(echo "${_S_ANTES:-0} - ${_S_DEPOIS:-0}" | bc -l 2>/dev/null)"
 
 _check_saldo
-log "2/4 ⭐ R1 — IMDb/PG aided-cloud (HEADLINE · 2nd dataset column)"
+log "2/4 R1 — IMDb/PG aided-cloud (HEADLINE · 2nd dataset column)"
 BENCH=imdb bash "$O" bash "$P" qwen deepseek-v4-flash 3
 log "   R1 exit=$?"
 

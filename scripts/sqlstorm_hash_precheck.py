@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Passo 3B (revisão EDBT 2027, #266) — DIAGNÓSTICO, ⛔ não é critério de seleção.
+"""Step 3B (EDBT 2027 revision, #266) — DIAGNOSTIC, not a selection criterion.
 
-Mede, para cada query da `selecao` do manifesto SQLStorm, o hash `full_multiset` do ORIGINAL exatamente
-como o executor o faz (mesmo `backend.sample_hash`, mesmo orçamento `SAMPLE_HASH_TIMEOUT_S`, primária SF20).
-Se o hash do original não fecha no orçamento, TODAS as runs dessa query acabam `unverified` (foi o que
-aconteceu à q1 no Passo 2, via fallback SF1). Saber isto ANTES de gastar ~40 h de máquina.
+Measures, for each query in the SQLStorm manifest's `selecao`, the `full_multiset` hash of the ORIGINAL exactly
+as the executor does it (same `backend.sample_hash`, same `SAMPLE_HASH_TIMEOUT_S` budget, SF20 primary).
+If the original's hash does not finish within the budget, ALL runs of that query end up `unverified` (that is what
+happened to q1 in Step 2, via the SF1 fallback). Know this BEFORE spending ~40 h of machine time.
 
-Só leitura. ⛔ Recusa correr com uma cadeia de medição viva.
+Read-only. Refuses to run while a measurement chain is live.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def main() -> None:
                             "[r]ev_r1_sqlstorm[.]sh|[s]qlstorm_prepare[.]py'"],
                            capture_output=True, text=True).stdout.strip()
     if vivos:
-        sys.exit(f"⛔ há medição a correr:\n{vivos}")
+        sys.exit(f"a measurement is running:\n{vivos}")
     from dotenv import load_dotenv
     load_dotenv(".env")
     from src.pipeline.backends import get_backend
@@ -37,7 +37,7 @@ def main() -> None:
     man = json.load(open(MANIFEST))
     sel = man["selecao"]["queries"]
     out, falhas = [], 0
-    print(f"== HASH PRECHECK · {len(sel)} queries · full_multiset · orçamento {budget}s · SF20")
+    print(f"== HASH PRECHECK · {len(sel)} queries · full_multiset · budget {budget}s · SF20")
     for q in sel:
         sql = open(f"external/sqlstorm/v1.0/tpcds/queries/{q['query']}").read().strip().rstrip(";").strip()
         t = time.perf_counter()
@@ -47,12 +47,12 @@ def main() -> None:
         falhas += not ok
         out.append({"query": q["query"], "linhas": q["linhas"], "latencia_s": q["latencia_s"],
                     "hash_s": round(dt, 2), "hash_ok": ok, "erro": (str(err).splitlines()[0][:160] if err else None)})
-        print(f"  {'✅' if ok else '⛔'} {q['query']:>10}  {q['linhas']:>8} linhas  query {q['latencia_s']:6.2f}s  "
+        print(f"  {'OK  ' if ok else 'FAIL'} {q['query']:>10}  {q['linhas']:>8} rows  query {q['latencia_s']:6.2f}s  "
               f"hash {dt:6.2f}s" + ("" if ok else f"  {out[-1]['erro']}"))
     man["selecao"]["hash_precheck"] = {"orcamento_s": budget, "medido_em": time.strftime("%Y-%m-%d %H:%M:%S"),
                                        "falhas": falhas, "queries": out}
     json.dump(man, open(MANIFEST, "w"), indent=1, ensure_ascii=False)
-    print(f"== {len(sel) - falhas}/{len(sel)} fecham o hash no orçamento · {falhas} ficariam `unverified`")
+    print(f"== {len(sel) - falhas}/{len(sel)} finish the hash within the budget · {falhas} would end up `unverified`")
 
 
 if __name__ == "__main__":

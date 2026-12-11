@@ -40,7 +40,7 @@ def main():
 
     workload = []
     files = []
-    for cat in ("curated", "heldout", "non-curated"):   # exclui proof-for-hardware (variantes) + raiz
+    for cat in ("curated", "heldout", "non-curated"):   # excludes proof-for-hardware (variants) + root
         files += glob.glob(f"queries/{cat}/**/*.json", recursive=True)
     for f in sorted(files):
         if os.path.basename(f) == "workload_registry.json":
@@ -62,11 +62,11 @@ def main():
     for w in workload:
         print(f"  {w['source']:32} tables={w['tables']}")
     if args.dry:
-        print("\n(--dry: nada escrito)")
+        print("\n(--dry: nothing written)")
         return
     with open(REGISTRY, "w") as fh:
         json.dump(registry, fh, indent=2)
-    print(f"\n✅ {REGISTRY} atualizado (workload regenerado; indexes_created/_comment preservados).")
+    print(f"\n{REGISTRY} updated (workload regenerated; indexes_created/_comment preserved).")
 
 
 if __name__ == "__main__":

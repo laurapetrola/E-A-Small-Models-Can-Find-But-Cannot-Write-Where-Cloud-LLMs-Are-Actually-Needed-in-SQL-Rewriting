@@ -89,16 +89,16 @@ def main():
     ]
     for r in rows:
         chain = (f"[`{os.path.basename(r['chain'])}`]({r['chain']})" if r["chain"]
-                 else "**❌ MISSING**")
+                 else "**MISSING**")
         lines.append(
             f"| `{r['store'].replace('suggestions_', '')}` | {r['queries']} | {r['real_runs']} | "
             f"{r['baseline_timeouts']} | {r['lands']} | {chain} | "
-            f"{'✅' if r['frozen'] else '❌'} | {'✅' if r['doc'] else '❌'} |"
+            f"{'yes' if r['frozen'] else 'no'} | {'yes' if r['doc'] else 'no'} |"
         )
     missing = [r["store"].replace("suggestions_", "") for r in rows if not r["chain"]]
     lines += [
         "",
-        f"## ⚠️ Open gap — {len(missing)} of {len(rows)} cells with no versioned chain",
+        f"## Open gap — {len(missing)} of {len(rows)} cells with no versioned chain",
         "",
         "The chains that generated these cells lived in `/tmp` and were lost in two machine reboots",
         "(2026-08-09 and 2026-08-13). The raw store, the freeze under `results/`, and the",
@@ -109,7 +109,7 @@ def main():
     lines += [f"- `{m}`" for m in missing]
     lines += [
         "",
-        "**✅ RESOLVED (2026-08-14):** the reproduction command for each one is in",
+        "**RESOLVED (2026-08-14):** the reproduction command for each one is in",
         "[`documentation/REPRODUCING_CLAIM_CELLS.md`](../documentation/REPRODUCING_CLAIM_CELLS.md),",
         "labeled `RECONSTRUCTED FROM THE DOCUMENTED SETUP`, with the source doc linked per cell",
         "so the translation can be checked. The paper's `Artifacts` section must state this",

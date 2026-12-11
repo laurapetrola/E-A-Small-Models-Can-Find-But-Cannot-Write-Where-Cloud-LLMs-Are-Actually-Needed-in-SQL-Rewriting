@@ -91,7 +91,7 @@ def gain(runs):
     lb = [m for m in lb if m is not None]
     prov = any(x.get("float_sensitive_sf1_only") for x in lands)
     if lb:
-        return f"**yes** ≥{max(lb):.1f}%" + (" ⚠️prov." if prov else "")
+        return f"**yes** ≥{max(lb):.1f}%" + (" prov." if prov else "")
     return "**yes** (no number)"
 
 
@@ -144,7 +144,7 @@ def main():
     L.append("# Probe 0b — the writer: `flash` × `pro`\n")
     L.append(f"**Generated on {datetime.now().strftime('%d/%m/%Y %H:%M')}** by "
              "`scripts/gen_writer_comparison.py` · **run window:** " + window + "\n")
-    L.append("> ⚠️ **Tables generated from the store.** Do not edit by hand — regenerate. The prose is human.\n")
+    L.append("> **Tables generated from the store.** Do not edit by hand — regenerate. The prose is human.\n")
 
     L.append("## Why this test exists\n")
     L.append("Switching the writer to `flash` saves **~US$ 19** on what remains of the campaign. "
@@ -155,7 +155,7 @@ def main():
              "fixed, plan ON, index validated by execution. One variable changes — the writer's "
              "tier. It runs **before** the expensive cells because the writer is an architecture "
              "component: choosing wrong would force redoing everything that comes after.\n")
-    L.append("⚠️ **This is a probe, not a result.** 4 queries do not become a paper table; the "
+    L.append("**This is a probe, not a result.** 4 queries do not become a paper table; the "
              "publishable number is the full cell's (21 queries). Its role is to decide, not to measure.\n")
 
     for tag, store in ARMS:
@@ -182,12 +182,12 @@ def main():
              "`to` timeout · `eq` equivalence failure.\n")
     L.append("- **gain**: `yes` only when there was a land WITH gain. A **`≥`** is a **lower bound** — "
              "the original does not complete at real scale, so the true gain is LARGER. "
-             "`⚠️prov.` = **provisional** land: equivalence verified at reduced scale, which "
+             "`prov.` = **provisional** land: equivalence verified at reduced scale, which "
              "**refutes but does not certify**.\n")
-    L.append("> ⛔ **Never compare `≥X%` with `X%`** as if they were the same ruler. That confusion "
+    L.append("> **Never compare `≥X%` with `X%`** as if they were the same ruler. That confusion "
              "is what produced two false alarms on 18/08.\n")
     L.append("- **inference**: TOTAL LLM time per run (median), with the writer's share "
-             "highlighted. ⚠️ The old docs reported only `total_inference_ms`, which sums only the "
+             "highlighted. The old docs reported only `total_inference_ms`, which sums only the "
              "**local** components — and the writer is ~46% of the clock. The number here is larger "
              "because it is **more complete**, not because the system got slower.\n")
     L.append("- **index**: `(measured)` = index actually created and timed; `(estimated)` = "

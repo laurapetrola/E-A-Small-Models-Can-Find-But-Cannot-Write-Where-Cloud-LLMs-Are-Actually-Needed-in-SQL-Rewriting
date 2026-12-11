@@ -19,7 +19,7 @@ _saldo(){
 _check_saldo(){
   local s; s=$(_saldo); log "   balance: US\$ ${s:-?}"
   if [ -n "${s:-}" ] && [ "$(echo "$s < 1.00" | bc -l 2>/dev/null)" = "1" ]; then
-    log "⛔ BALANCE BELOW US\$1.00 — stopping BEFORE spending. Top up and relaunch."; exit 9
+    log "BALANCE BELOW US\$1.00 — stopping BEFORE spending. Top up and relaunch."; exit 9
   fi
 }
 _ocupada(){
@@ -43,17 +43,17 @@ _banco_ok(){
 
 log "###### CLOSING C4 (headline) before coverage ######"
 while _ocupada; do log "waiting for the machine"; sleep 300; done
-if _banco_ok; then log "✅ tpcds-mysql responds"; else
-  log "⛔ tpcds-mysql NOT responding — aborting BEFORE spending"; exit 8
+if _banco_ok; then log "tpcds-mysql responds"; else
+  log "tpcds-mysql NOT responding — aborting BEFORE spending"; exit 8
 fi
 
 _check_saldo
-log "1/3 ⭐ C4 · TPC-DS · MySQL — closing q27 q63 q85 q96 (10 runs)"
+log "1/3 C4 · TPC-DS · MySQL — closing q27 q63 q85 q96 (10 runs)"
 ONLY="q27 q63 q85 q96" bash "$O" bash "$P" qwen deepseek-v4-flash 3 mysql
 _RC=$?
 log "   C4 exit=$_RC  · balance: US\$ $(_saldo)"
 if [ "$_RC" -ne 0 ]; then
-  log "###### ⛔ C4 FAILED AGAIN (rc=$_RC) — STOPPING ######"
+  log "###### C4 FAILED AGAIN (rc=$_RC) — STOPPING ######"
   log "   Coverage does NOT run with an incomplete headline. Investigate before relaunching:"
   log "   check the tpcds-mysql container and .cache/matrix_failures.log"
   exit "$_RC"

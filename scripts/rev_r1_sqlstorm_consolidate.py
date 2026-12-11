@@ -1,20 +1,20 @@
-"""Consolidação do Passo 3B (SQLStorm TPC-DS, 40 queries × n=3 × 2 braços). Só lê stores e manifesto.
+"""Consolidation of Step 3B (SQLStorm TPC-DS, 40 queries × n=3 × 2 arms). Reads only the stores and the manifest.
 
-⛔ Sem banco, sem LLM, sem servidor.
+No database, no LLM, no server.
 
-Regras (pré-definidas em `step3_sqlstorm_generalization.md` §4):
-  - marcador de timeout do CLIENTE (outcome=timeout, writer=None, errors vazio) ⇒ SAI; vale o registo real
-    do servidor (ss_20186 run1, ss_21190 run2) ou a repetição (ss_25074 run1).
-  - `timeout` restante = o ÚLTIMO passe do FIND estourou ARCHITECT_TIMEOUT_S=450 (input_router._classify_outcome).
-  - cobertura = queries com ≥1 `rewrite_correct` / 40; aceitação = `rewrite_correct` / runs.
-  - ganho = mediana [IQR] de `metrics.execution_time.improvement_pct` (medido); limite inferior à parte.
-  - SF20 pleno = mesmo critério da T7 (sem `original_floor_ms`, sem `float_sensitive_sf1_only`).
-  - >100 linhas = `linhas` medido pelo filtro em SF20 (manifesto `selecao.queries`).
+Rules (pre-defined in `step3_sqlstorm_generalization.md` §4):
+  - CLIENT timeout marker (outcome=timeout, writer=None, empty errors) ⇒ DROPPED; the server's real record
+    counts (ss_20186 run1, ss_21190 run2) or the repetition (ss_25074 run1).
+  - remaining `timeout` = the LAST FIND pass blew past ARCHITECT_TIMEOUT_S=450 (input_router._classify_outcome).
+  - coverage = queries with ≥1 `rewrite_correct` / 40; acceptance = `rewrite_correct` / runs.
+  - gain = median [IQR] of `metrics.execution_time.improvement_pct` (measured); lower bound reported separately.
+  - full SF20 = same criterion as T7 (no `original_floor_ms`, no `float_sensitive_sf1_only`).
+  - >100 rows = `linhas` measured by the filter at SF20 (manifest `selecao.queries`).
 """
 import collections, glob, json, statistics as st
 
 MAN = "documentation/experiments/revision_edbt27/sqlstorm_tpcds_candidates.json"
-FIX_TS = "2026-12-06T08:00"     # correção do contador do FIND (_strategy_counters)
+FIX_TS = "2026-12-06T08:00"     # fix of the FIND counter (_strategy_counters)
 FIND_TIMEOUT_MS = 450_000
 
 
@@ -43,9 +43,9 @@ def main():
         sql = json.load(open(f"queries/sqlstorm/TPCDS/{sid}.json"))["sql"]
         meta[norm(sql)] = (sid, q["linhas"], q["mais_de_100_linhas"])
     big = {v[0] for v in meta.values() if v[2]}
-    print(f"queries: {len(meta)} · com >100 linhas em SF20: {len(big)}\n")
+    print(f"queries: {len(meta)} · with >100 rows at SF20: {len(big)}\n")
 
-    # registos sem raw_sql (marcadores do cliente) mapeiam-se pelo query_hash dos outros registos
+    # records without raw_sql (client markers) are mapped by the query_hash of the other records
     h2s = {}
     for f in glob.glob(".cache/suggestions_rev_r1_sqlstorm_*/*.json"):
         r = json.load(open(f))
@@ -78,11 +78,11 @@ def main():
                     lb.append(e["improvement_lower_bound_pct"])
                 if sf20:
                     land20 += 1; cov20.add(s)
-        # >100 linhas
+        # >100 rows
         rb = [r for s, v in per.items() if s in big for r in v]
         ocb = collections.Counter(r["outcome"] for r in rb)
         covb = {s for s in cov if s in big}
-        # verificação dos passes pré-correção (só Aided): FIND total > attempts × 450 s ⇒ passe extra certo
+        # check of the pre-fix passes (Aided only): total FIND > attempts × 450 s ⇒ extra pass confirmed
         extra = []
         for s, v in per.items():
             for r in v:
@@ -102,26 +102,26 @@ def main():
     print("| | Aided-Cloud | Raw |\n|---|---|---|")
     A, R = res["aided"], res["raw"]
     row = lambda k, f: print(f"| {k} | {f(A)} | {f(R)} |")
-    row("runs (após tirar marcadores do cliente)", lambda x: f"{x['runs']} ({x['q']} queries; runs/query {dict(x['n_per_q'])})")
-    row("marcadores do cliente retirados", lambda x: ", ".join(f"{s} {t}" for s, t in x["markers"]) or "—")
-    row("**cobertura k/40**", lambda x: f"**{x['cov']}/40**")
-    row("cobertura só SF20 pleno", lambda x: f"{x['cov20']}/40")
-    row("**aceitação m/120**", lambda x: f"**{x['land']}/{x['runs']}**")
-    row("aceitação só SF20 pleno", lambda x: f"{x['land20']}/{x['runs']}")
+    row("runs (after removing client markers)", lambda x: f"{x['runs']} ({x['q']} queries; runs/query {dict(x['n_per_q'])})")
+    row("client markers removed", lambda x: ", ".join(f"{s} {t}" for s, t in x["markers"]) or "—")
+    row("**coverage k/40**", lambda x: f"**{x['cov']}/40**")
+    row("coverage, full SF20 only", lambda x: f"{x['cov20']}/40")
+    row("**acceptance m/120**", lambda x: f"**{x['land']}/{x['runs']}**")
+    row("acceptance, full SF20 only", lambda x: f"{x['land20']}/{x['runs']}")
     for o in ("rewrite_correct", "no_gain", "equivalence_failed_semantic", "equivalence_failed_structural",
               "mechanics_failed", "timeout", "unverified"):
         row(f"`{o}`", lambda x, o=o: x["oc"].get(o, 0))
-    row("**ganho medido, mediana [IQR]**", lambda x: f"**{fmt(x['g'])}**")
-    row("ganho medido, só SF20 pleno", lambda x: fmt(x["g20"]))
-    row("lands só com limite inferior", lambda x: f"{len(x['lb'])}" + (f" (mediana {st.median(x['lb']):.1f}%)" if x["lb"] else ""))
-    row("queries >100 linhas: cobertura", lambda x: f"{x['covb']}/{len(big)}")
-    row("queries >100 linhas: runs", lambda x: x["nb"])
-    row("queries >100 linhas: `equivalence_failed_semantic`", lambda x: x["ocb"].get("equivalence_failed_semantic", 0))
-    row("queries >100 linhas: `rewrite_correct`", lambda x: x["ocb"].get("rewrite_correct", 0))
-    row("queries ≤100 linhas: `equivalence_failed_semantic`",
+    row("**measured gain, median [IQR]**", lambda x: f"**{fmt(x['g'])}**")
+    row("measured gain, full SF20 only", lambda x: fmt(x["g20"]))
+    row("lands with a lower bound only", lambda x: f"{len(x['lb'])}" + (f" (median {st.median(x['lb']):.1f}%)" if x["lb"] else ""))
+    row("queries >100 rows: coverage", lambda x: f"{x['covb']}/{len(big)}")
+    row("queries >100 rows: runs", lambda x: x["nb"])
+    row("queries >100 rows: `equivalence_failed_semantic`", lambda x: x["ocb"].get("equivalence_failed_semantic", 0))
+    row("queries >100 rows: `rewrite_correct`", lambda x: x["ocb"].get("rewrite_correct", 0))
+    row("queries ≤100 rows: `equivalence_failed_semantic`",
         lambda x: x["oc"].get("equivalence_failed_semantic", 0) - x["ocb"].get("equivalence_failed_semantic", 0))
-    row("runs pré-correção do FIND", lambda x: x["pre"])
-    row("pré-correção com passe extra do FIND comprovado", lambda x: x["extra"] or "0")
+    row("pre-fix FIND runs", lambda x: x["pre"])
+    row("pre-fix with a confirmed extra FIND pass", lambda x: x["extra"] or "0")
 
 
 if __name__ == "__main__":

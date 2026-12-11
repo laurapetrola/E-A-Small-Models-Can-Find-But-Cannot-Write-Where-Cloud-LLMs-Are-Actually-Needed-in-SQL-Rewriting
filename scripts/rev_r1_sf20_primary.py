@@ -1,20 +1,20 @@
-"""R1/R2-D2 — números PRIMÁRIOS do P1 restritos aos lands adjudicados em SF20 PLENO.
+"""R1/R2-D2 — PRIMARY P1 numbers restricted to the lands adjudicated at FULL SF20.
 
-Só lê os stores (`.cache/suggestions_*`). ⛔ Sem banco, sem LLM, sem servidor.
+Reads only the stores (`.cache/suggestions_*`). No database, no LLM, no server.
 
-Critério de "SF20 pleno" = o MESMO da T7 (`gen_table_T1.py::t7`): land `rewrite_correct` SEM
-`original_floor_ms` E SEM `float_sensitive_sf1_only`. Os demais dependeram da instância SF1 (união).
+"Full SF20" criterion = the SAME as T7 (`gen_table_T1.py::t7`): `rewrite_correct` land WITHOUT
+`original_floor_ms` AND WITHOUT `float_sensitive_sf1_only`. The others depended on the SF1 instance (union).
 
-Por célula:
-  - cobertura total   = queries com ≥1 land (qualquer escala)  / queries da célula
-  - cobertura SF20    = queries com ≥1 land em SF20 pleno      / queries da célula
-  - aceitação         = lands / runs (total e SF20)
-  - ganho total       = mediana [IQR] de `improvement_pct` top-level sobre TODOS os lands — é o número
-                        que o P1 reportava (⚠️ nos lands com floor é o limite inferior, não ganho medido)
-  - ganho SF20        = mediana [IQR] de `metrics.execution_time.improvement_pct` só nos lands SF20 pleno
+Per cell:
+  - total coverage    = queries with ≥1 land (any scale)       / queries in the cell
+  - SF20 coverage     = queries with ≥1 land at full SF20      / queries in the cell
+  - acceptance        = lands / runs (total and SF20)
+  - total gain        = median [IQR] of top-level `improvement_pct` over ALL lands — this is the number
+                        that P1 reported (on lands with a floor it is the lower bound, not a measured gain)
+  - SF20 gain         = median [IQR] of `metrics.execution_time.improvement_pct` only on full-SF20 lands
 
-Denominadores como na T1/T7: timeouts de baseline sem writer NÃO são runs; sem truncar a n=3 (é a
-mesma base dos 487 lands da T7).
+Denominators as in T1/T7: baseline timeouts with no writer are NOT runs; no truncation to n=3 (it is the
+same base as the 487 lands of T7).
 """
 import collections, glob, json, statistics as st, sys
 
@@ -36,9 +36,9 @@ def fmt(v):
 
 
 def main():
-    print("| célula | braço | dataset | banco | ACHA | ESCREVE | queries | runs | cobertura total | "
-          "**cobertura SF20** | lands total | **lands SF20** | ganho total (todos os lands) | "
-          "**ganho SF20 pleno** |")
+    print("| cell | arm | dataset | engine | FIND | WRITE | queries | runs | total coverage | "
+          "**SF20 coverage** | total lands | **SF20 lands** | total gain (all lands) | "
+          "**full-SF20 gain** |")
     print("|" + "---|" * 14)
     T = collections.Counter(); gall, g20 = [], []
     for store, (cod, arm, ds, eng, acha, escreve) in ROTULO.items():
