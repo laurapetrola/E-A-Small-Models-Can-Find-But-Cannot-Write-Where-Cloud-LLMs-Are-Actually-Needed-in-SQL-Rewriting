@@ -79,18 +79,24 @@ def _registar_sigma_nulo(par: dict, sql: str) -> None:
 
 
 def main() -> None:
+    global PROGRESSO
     ap = argparse.ArgumentParser()
-    ap.add_argument("--timeout", type=int, default=2400, help="mesmo default do run_matrix")
+    ap.add_argument("--timeout", type=int, default=2400, help="same default as run_matrix")
     ap.add_argument("--dry-run", action="store_true")
+    # 11/12 (Step 2b, P1-1b): the same runner for any source cell. Defaults = Step 2 (C1), byte-identical.
+    ap.add_argument("--manifest", default=MANIFESTO)
+    ap.add_argument("--progress", default=PROGRESSO)
+    ap.add_argument("--store-tag", default="paired_c1", help="substring the Arm B store must contain")
     a = ap.parse_args()
+    PROGRESSO = a.progress
 
-    man = json.load(open(MANIFESTO))
+    man = json.load(open(a.manifest))
     pares = man["pairs"]
     feitos = _feitos()
     fila = [p for p in pares if (p["query"], p["k"]) not in feitos]
     store = os.getenv("SUGGESTION_STORE_DIR", "")
     print(f"== ARM B | {len(pares)} pairs · {len(feitos)} already done · {len(fila)} to run · store={store}")
-    if "paired_c1" not in store:
+    if a.store_tag not in store:
         sys.exit("SUGGESTION_STORE_DIR is not the Arm B store — the matrix does not describe this cell.")
     if os.getenv("FIXED_STRATEGY", "").strip():
         sys.exit("global FIXED_STRATEGY is set — in Arm B σ comes PER REQUEST. Clear it.")
@@ -127,7 +133,8 @@ def main() -> None:
             if "timed out" in msg.lower() or "timeout" in msg.lower():
                 from src.pipeline.backends import get_db_type
                 from src.pipeline.discovery.suggestion_store import save_run
-                save_run(suggestions=[], improvement_pct=None, raw_sql=sql, model=RM._model_label() or "?",
+                from src.routers.input_router import _model_label  # RM._model_label does not exist (05/12 bug)
+                save_run(suggestions=[], improvement_pct=None, raw_sql=sql, model=_model_label() or "?",
                          outcome="timeout", db_type=get_db_type(),
                          inference_ms=round((time.time() - t0) * 1000, 1),
                          verification_meta={"replay_of": p["c1_file"], "client_timeout": True})
