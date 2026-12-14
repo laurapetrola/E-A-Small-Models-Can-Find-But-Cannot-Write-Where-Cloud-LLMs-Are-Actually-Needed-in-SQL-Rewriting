@@ -93,7 +93,7 @@ def _index_advisor_impl(state: PipelineState) -> PipelineState:
     # Fresh EXPLAIN after ANALYZE — of the rewritten query when combining
     explain = backend.explain(target_sql)
     # PLAN_HINTS ablation (Gate 1): withhold the plan from the index advisor too — else `PLAN_HINTS=off`
-    # only cegava o architect (rewrite), and the ablation couldn't measure the INDEX axis. The index axis is
+    # only blinded the architect (rewrite), and the ablation couldn't measure the INDEX axis. The index axis is
     # INHERENTLY plan-driven (full scans / cardinality live only in the plan, not in the SQL text), so this is
     # where "plan-driven" should show most. NOTE: the ANALYZE above still runs — the DB stats state is a
     # SEPARATE, fixed part of the setup; only the plan TEXT is withheld from the prompt (builder renders

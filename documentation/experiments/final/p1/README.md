@@ -18,7 +18,7 @@
 `deepseek-chat`, which the **CP1** probe proved (02/09) is not equivalent to `flash`: they agree on 2 of 5
 queries, diverging both ways. **Had the writer been in the name, those 60 runs would have been
 flagged months earlier.** Today the file is called
-`X-AC__tpcds-mysql__aidedcloud__qwen-CHAT-MORTO.md` and the problem reads right off the `ls`.
+`X-AC__tpcds-mysql__aidedcloud__qwen-CHAT-DEAD.md` and the problem reads right off the `ls`.
 
 | field | values | note |
 |---|---|---|
@@ -90,7 +90,7 @@ distinguished only by `PLAN_HINTS`. Now that's in the name: `…__planON` × `�
 | [`W1__tpcds-pg__aidedlocal__qwen-dscoder.md`](W1__tpcds-pg__aidedlocal__qwen-dscoder.md) | TPC-DS | PG | `aided-local` | qwen-reasoning | deepseek-coder:6.7b | 63r n=3 |
 
 **Generated from the docs themselves on 02/09** — if it diverges from the file name, the doc is the source.
-The `X-AC__…CHAT-MORTO` row is here as a RECORD, not as a usable result.
+The `X-AC__…CHAT-DEAD` row is here as a RECORD, not as a usable result.
 
 
 ## HOW TO READ A CELL DOC
@@ -216,8 +216,8 @@ Third case in the campaign where a partial gave the opposite conclusion from the
 | 4/5 | **W2** · writer `qwen3:8b +think` | ~38 runs |
 | 5/5 | **LB** · reasoning OFF | 105 runs — if it doesn't close by 7/oct, claim (iv) **is dropped** |
 
-**Live queue:** [`scripts/campanhas/fila_local_v4.sh`](../../../scripts/campanhas/fila_local_v4.sh).
-Resume after reboot: `bash scripts/campanhas/resume_all.sh`.
+**Live queue:** [`scripts/campaigns/local_queue_v4.sh`](../../../scripts/campaigns/local_queue_v4.sh).
+Resume after reboot: `bash scripts/campaigns/resume_all.sh`.
 **Cloud: nothing pending** — coverage closed on 10/09.
 
 

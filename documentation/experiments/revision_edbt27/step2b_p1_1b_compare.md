@@ -6,9 +6,9 @@
 
 | arm | runs | coverage (total) | coverage (SF20) | accepted (total) | accepted (SF20) | mech_f | equiv. rejected | no_gain (threshold) | other | speedup median [IQR] (n meas. · n LB) | socket TO |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| A · generic σ (Dec 11) | 63 | 14/21 | 9/21 | 34/63 | 22/63 | 0 | 0 | 29 | 0 | 58.6% [44.6–72.7] (22 · 12) | 0 |
+| A · generic σ (Dec 11) | 63 | 14/21 | 8/21 | 34/63 | 19/63 | 0 | 0 | 29 | 0 | 58.6% [44.6–72.7] (22 · 12) | 0 |
 | B · P1-1b σ, re-run (Dec 11) · 6 window pairs redone | 63 | 10/21 | 6/21 | 20/63 | 10/63 | 0 | 0 | 38 | timeout 5 | 35.0% [15.1–46.5] (10 · 10) | 2 |
-| P1-1b original (Sep) · same 63 | 63 | 16/21 | 12/21 | 35/63 | 24/63 | 3 | 0 | 20 | timeout 5 | 24.0% [15.7–36.9] (24 · 11) | 0 |
+| P1-1b original (Sep) · same 63 | 63 | 16/21 | 12/21 | 35/63 | 23/63 | 3 | 0 | 20 | timeout 5 | 24.0% [15.7–36.9] (24 · 11) | 0 |
 | Step 2 Arm A (Dec 4) · replicate of A | 63 | 14/21 | 10/21 | 31/63 | 19/63 | 3 | 0 | 26 | unverified 3 | 47.9% [29.0–72.7] (19 · 12) | 0 |
 | B as run (incl. 6 pairs under the load incident) | 63 | 11/21 | 7/21 | 22/63 | 12/63 | 2 | 0 | 34 | timeout 5 | 26.6% [7.2–45.5] (12 · 10) | 2 |
 
@@ -27,7 +27,7 @@
 - only B (σ adds reach): 1 ['q3']
 - only A (generic suffices): 5 ['q27', 'q38', 'q51', 'q63', 'q67']
 - neither: 6 ['q11', 'q18', 'q40', 'q73', 'q85', 'q96']
-- SF20 only: A ∩ B 5 · only B ['q3'] · only A ['q25', 'q27', 'q51', 'q63']
+- SF20 only: A ∩ B 5 · only B ['q3'] · only A ['q27', 'q51', 'q63']
 - drift, same σ: only B (Dec) [] · only P1-1b (Sep) ['q18', 'q27', 'q51', 'q63', 'q73', 'q85']
 - replicate of A: A (Dec 11) 14/21 vs Step 2 A (Dec 4) 14/21 · only Dec 11 ['q1', 'q38'] · only Dec 4 ['q3', 'q40']
 
@@ -37,10 +37,10 @@
 
 | stratum | n | A accepted | B accepted | A accepted (SF20) | B accepted (SF20) |
 |---|---|---|---|---|---|
-| G1 accepted@1 | 24 | 19/24 | 14/24 | 11/24 | 5/24 |
+| G1 accepted@1 | 24 | 19/24 | 14/24 | 10/24 | 5/24 |
 | G2 accepted@2-3 | 11 | 5/11 | 4/11 | 4/11 | 3/11 |
 | G3 not accepted | 23 | 7/23 | 2/23 | 4/23 | 2/23 |
-| null σ | 5 | 3/5 | 0/5 | 3/5 | 0/5 |
+| null σ | 5 | 3/5 | 0/5 | 1/5 | 0/5 |
 
 Maximum σ_final advantage: B 20/63; worst case (G2 lands counted as not accepted) 16/63
 
@@ -55,12 +55,12 @@ Maximum σ_final advantage: B 20/63; worst case (G2 lands counted as not accepte
 | q9 | 3/3 (73%, SF20 3) | 2/3 (27%, SF20 2) | 3/3 (72%, SF20 3) | 3/3 (74%, SF20 3) |
 | q11 | 0/3 | 0/3 | 0/3 | 0/3 |
 | q18 | 0/3 | 0/3 | 2/3 (19%, SF20 2) | 0/3 |
-| q25 | 3/3 (72%, SF20 3) | 1/3 (89%, SF20 0) | 1/3 (92%, SF20 0) | 3/3 (79%, SF20 0) |
+| q25 | 3/3 (72%, SF20 0) | 1/3 (89%, SF20 0) | 1/3 (92%, SF20 0) | 3/3 (79%, SF20 0) |
 | q27 | 2/3 (16%, SF20 2) | 0/3 | 1/3 (27%, SF20 1) | 1/3 (27%, SF20 1) |
 | q30 | 3/3 (99%, SF20 0) | 3/3 (99%, SF20 0) | 3/3 (98%, SF20 0) | 3/3 (99%, SF20 0) |
 | q38 | 1/3 (76%, SF20 0) | 0/3 | 0/3 | 0/3 |
 | q40 | 0/3 | 0/3 | 0/3 | 1/3 (5%, SF20 1) |
-| q50 | 1/3 (12%, SF20 1) | 1/3 (4%, SF20 1) | 3/3 (13%, SF20 3) | 1/3 (10%, SF20 1) |
+| q50 | 1/3 (12%, SF20 1) | 1/3 (4%, SF20 1) | 3/3 (13%, SF20 2) | 1/3 (10%, SF20 1) |
 | q51 | 3/3 (67%, SF20 3) | 0/3 | 2/3 (41%, SF20 1) | 3/3 (66%, SF20 3) |
 | q63 | 1/3 (29%, SF20 1) | 0/3 | 3/3 (24%, SF20 3) | 2/3 (29%, SF20 2) |
 | q67 | 2/3 (46%, SF20 0) | 0/3 | 0/3 | 3/3 (49%, SF20 0) |

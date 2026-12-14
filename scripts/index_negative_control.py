@@ -17,7 +17,8 @@ import os
 import sys
 from collections import defaultdict
 
-sys.path.insert(0, "/home/laurapetrola/projects/Athena-2.0")
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)
 from src.pipeline.discovery.suggestion_store import _query_hash  # noqa: E402
 
 

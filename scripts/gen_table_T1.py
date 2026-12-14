@@ -8,7 +8,7 @@ Output: Markdown (for the skeleton) and the source for the paper's LaTeX table.
 """
 import glob, json, collections, re, statistics, sys
 
-ROTULO = {
+CELLS = {
     "p1_qwen_aided_local_raw":                ("L0c", "raw", "TPC-DS", "PG", "qwen", "—"),
     "p1_deepseek_raw":                        ("L0",  "raw", "TPC-DS", "PG", "deepseek-r1", "—"),
     "p1_llama_raw":                           ("RAW", "raw", "TPC-DS", "PG", "llama", "—"),
@@ -38,50 +38,50 @@ ROTULO = {
     "p1cloud_ceiling_flash":                  ("C2",  "ceiling", "TPC-DS", "PG", "flash", "flash"),
     "control_monolithic_flash_p1":            ("C3",  "monolithic", "TPC-DS", "PG", "flash", "— (1 agent)"),
 }
-FILTRO = {"tpcds_mysql": "noplan"}
+STORE_FILTER = {"tpcds_mysql": "noplan"}
 
 
-def medir(store):
-    runs = collections.defaultdict(int); to = 0
+def measure(store):
+    runs = collections.defaultdict(int); timeouts = 0
     for f in glob.glob(f".cache/suggestions_{store}/*.json"):
         try:
             r = json.load(open(f))
         except Exception:
             continue
-        fl = FILTRO.get(store)
+        fl = STORE_FILTER.get(store)
         if fl and fl not in str(r.get("model")):
             continue
         w = r.get("writer"); w = w.get("model") if isinstance(w, dict) else w
         if r.get("outcome") == "timeout" and not w:
-            to += 1
+            timeouts += 1
         else:
             runs[r.get("query_hash")] += 1
     if not runs:
         return None
     vals = sorted(runs.values())
     n_tip = statistics.mode(vals)
-    reduzidas = sum(1 for v in vals if v < n_tip)
-    return len(runs), sum(vals), n_tip, reduzidas, to
+    reduced = sum(1 for v in vals if v < n_tip)
+    return len(runs), sum(vals), n_tip, reduced, timeouts
 
 
 def main():
-    linhas = []; tr = tt = 0
-    for store, (cod, arm, ds, eng, acha, escreve) in ROTULO.items():
-        m = medir(store)
+    table_rows = []; tr = tt = 0
+    for store, (cell, arm, ds, eng, finder, writer) in CELLS.items():
+        m = measure(store)
         if not m:
             print(f"  no data: {store}", file=sys.stderr); continue
-        q, r, n, red, to = m
-        linhas.append((cod, arm, ds, eng, acha, escreve, q, r, n, red, to))
-        tr += r; tt += to
+        q, r, n, red, timeouts = m
+        table_rows.append((cell, arm, ds, eng, finder, writer, q, r, n, red, timeouts))
+        tr += r; tt += timeouts
 
     print("| cell | arm | dataset | engine | FIND | WRITE | queries | runs | **n** | reduced n | +timeouts |")
     print("|---|---|---|---|---|---|---|---|---|---|---|")
-    for c, a, d, e, ac, es, q, r, n, red, to in linhas:
+    for c, a, d, e, ac, es, q, r, n, red, to in table_rows:  # to = baseline timeouts
         red_s = f"**{red}**" if red else "—"
         print(f"| `{c}` | {a} | {d} | {e} | {ac} | {es} | {q} | {r} | **{n}** | {red_s} | {to} |")
-    print(f"| **TOTAL** | **{len(linhas)} cells** | | | | | | **{tr}** | | | **{tt}** |")
+    print(f"| **TOTAL** | **{len(table_rows)} cells** | | | | | | **{tr}** | | | **{tt}** |")
     print()
-    print(f"> **{tr} real runs** across **{len(linhas)} cells**. The **{tt} baseline timeouts** "
+    print(f"> **{tr} real runs** across **{len(table_rows)} cells**. The **{tt} baseline timeouts** "
           f"(**{100*tt/(tr+tt):.0f}%** of the {tr+tt} attempts) **are not runs** — the ORIGINAL query "
           f"doesn't finish within budget, so there is no strategy or rewrite to count. "
           f"The **reduced n** column counts queries that stopped below the cell's `n` because they "
@@ -90,15 +90,15 @@ def main():
 
 
 
-def _cel(store, cap=None, filtro=None):
+def _cell_stats(store, cap=None, model_filter=None):
     """Returns (reach, queries, runs, consistent, Counter(outcomes), Counter(causes))."""
-    per = collections.defaultdict(list); causas = collections.Counter()
+    per = collections.defaultdict(list); causes = collections.Counter()
     for f in sorted(glob.glob(f".cache/suggestions_{store}/*.json")):
         try:
             r = json.load(open(f))
         except Exception:
             continue
-        fl = filtro or FILTRO.get(store)
+        fl = model_filter or STORE_FILTER.get(store)
         if fl and fl not in str(r.get("model")):
             continue
         w = r.get("writer"); w = w.get("model") if isinstance(w, dict) else w
@@ -109,34 +109,69 @@ def _cel(store, cap=None, filtro=None):
         if o == "mechanics_failed":
             t = " | ".join(str(e) for e in (r.get("errors") or [])).lower()
             if "duplicate_attempt" in t:
-                causas["repeated rejected rewrite"] += 1
+                causes["repeated rejected rewrite"] += 1
             elif re.search(r"3024|maximum statement execution|statement timeout|canceling statement", t):
-                causas["execution timeout"] += 1
+                causes["execution timeout"] += 1
             elif re.search(r"1146|unknown table|unknown column|does not exist|undefined|unknown sources", t):
-                causas["nonexistent source"] += 1
+                causes["nonexistent source"] += 1
             elif re.search(r"syntax|1064|parse", t):
-                causas["syntax"] += 1
+                causes["syntax"] += 1
             else:
-                causas["semantic / other"] += 1
+                causes["semantic / other"] += 1
     if cap:
         per = {q: v[:cap] for q, v in per.items()}
-    des = collections.Counter()
+    outcomes = collections.Counter()
     for v in per.values():
-        des.update(v)
-    alc = sum(1 for v in per.values() if "rewrite_correct" in v)
-    cons = sum(1 for v in per.values() if v.count("rewrite_correct") >= 3)
-    return alc, len(per), sum(len(v) for v in per.values()), cons, des, causas
+        outcomes.update(v)
+    reach = sum(1 for v in per.values() if "rewrite_correct" in v)
+    consistent = sum(1 for v in per.values() if v.count("rewrite_correct") >= 3)
+    return reach, len(per), sum(len(v) for v in per.values()), consistent, outcomes, causes
+
+
+def full_scale(r, ds):
+    """Land adjudicated AND timed on the complete instance — SAME rule as `rev_r1_sf20_primary.py`.
+
+    - IMDb: ALWAYS full scale (in the JOB cells `VERIFY_DB_URI` is the same `DB_URI`).
+    - TPC-DS: no `original_floor_ms`, no `float_sensitive_sf1_only` and no `perf_scale == "SF1"`
+      (the performance fallback times BOTH sides on SF1 when SF20 shows no gain).
+    `perf_scale` lives in `metrics.execution_time`, not at the top level of the record. It exists
+    since 2026-08-24; six earlier runs without the tag are counted as full scale.
+    """
+    if ds == "IMDb":
+        return True
+    e = ((r.get("metrics") or {}).get("execution_time") or {}) or {}
+    return (not e.get("original_floor_ms") and not r.get("float_sensitive_sf1_only")
+            and e.get("perf_scale") != "SF1")
+
+
+def _reach_full(store, cap=3):
+    """Queries with >=1 FULL-SCALE land in the first `cap` real runs (same order as `_cell_stats`)."""
+    ds = CELLS.get(store, ("", "", "TPC-DS"))[2]
+    per = collections.defaultdict(list)
+    for f in sorted(glob.glob(f".cache/suggestions_{store}/*.json")):
+        try:
+            r = json.load(open(f))
+        except Exception:
+            continue
+        fl = STORE_FILTER.get(store)
+        if fl and fl not in str(r.get("model")):
+            continue
+        w = r.get("writer"); w = w.get("model") if isinstance(w, dict) else w
+        if r.get("outcome") == "timeout" and not w:
+            continue
+        per[r.get("query_hash")].append(r.get("outcome") == "rewrite_correct" and full_scale(r, ds))
+    return sum(1 for v in per.values() if any(v[:cap]))
 
 
 def t2():
     print("\n\n## T2 — RAW CROSS-MODEL PANEL *(TPC-DS/PostgreSQL, truncated to n=3)*\n")
-    print("| model | reach | rate | `mech_f` | `no_gain` | runs |")
+    print("| model | reach (full scale) | rate | `mech_f` | `no_gain` | runs |")
     print("|---|---|---|---|---|---|")
-    for nome, s in [("`deepseek-r1`", "p1_deepseek_raw"), ("`qwen3:8b`", "p1_qwen_aided_local_raw"),
+    for model, s in [("`deepseek-r1`", "p1_deepseek_raw"), ("`qwen3:8b`", "p1_qwen_aided_local_raw"),
                     ("`llama`", "p1_llama_raw"), ("`ds-llama`", "p1_deepseek-llama_aided_local_raw"),
                     ("`mistral`", "p1_mistral_raw")]:
-        a, q, r, _, d, _ = _cel(s, 3)
-        print(f"| {nome} | **{a}**/{q} | {100*a/q:.0f}% | {100*d['mechanics_failed']/r:.0f}% | "
+        a, q, r, _, d, _ = _cell_stats(s, 3); af = _reach_full(s, 3)
+        print(f"| {model} | **{a}**/{q} ({af}) | {100*a/q:.0f}% | {100*d['mechanics_failed']/r:.0f}% | "
               f"{100*d['no_gain']/r:.0f}% | {r} |")
     print("\n> **Truncated to n=3** (`--first-n 3`) — `qwen` has n=5 in the store. At **n=5** it ties "
           "with `deepseek-r1` at **7/21**. Never compare without stating the `n`.")
@@ -144,14 +179,17 @@ def t2():
 
 def t3():
     print("\n\n## T3 — THE WRITER'S LAW *(everything truncated to n=3)*\n")
-    print("| model | raw | + **LOCAL** writer | + **CLOUD** writer |")
-    print("|---|---|---|---|")
-    for nome, sr, sl, sc in [("`mistral`", "p1_mistral_raw", "p1_mistral_aided_local", "p1cloud_mistral_flash"),
+    print("| model | raw (full) | + **LOCAL** writer (full) [Δ] | + **CLOUD** writer (full) [Δ] | "
+          "cloud−raw gain (full) |")
+    print("|---|---|---|---|---|")
+    for model, sr, sl, sc in [("`mistral`", "p1_mistral_raw", "p1_mistral_aided_local", "p1cloud_mistral_flash"),
                              ("`llama`", "p1_llama_raw", "p1_llama_aided_local", "p1cloud_llama_flash"),
                              ("`qwen3:8b`", "p1_qwen_aided_local_raw", "p1_qwen_aided_local", "p1cloud_qwen_flash"),
                              ("`deepseek-r1`", "p1_deepseek_raw", "p1_deepseek_aided_local", "p1cloud_deepseek_flash")]:
-        a, _, _, _, _, _ = _cel(sr, 3); b, _, _, _, _, _ = _cel(sl, 3); c, _, _, _, _, _ = _cel(sc, 3)
-        print(f"| {nome} | {a}/21 | **{b}** ({b-a:+d}) | **{c}** ({c-a:+d}) |")
+        a, _, _, _, _, _ = _cell_stats(sr, 3); b, _, _, _, _, _ = _cell_stats(sl, 3); c, _, _, _, _, _ = _cell_stats(sc, 3)
+        af, bf, cf = _reach_full(sr, 3), _reach_full(sl, 3), _reach_full(sc, 3)
+        print(f"| {model} | {a}/21 ({af}) | **{b}** ({bf}) [{b-a:+d}] | **{c}** ({cf}) [{c-a:+d}] | "
+              f"{c-a:+d} ({cf-af:+d}) |")
     print("\n> With a **LOCAL** writer all four lose or tie; with a **CLOUD** one all gain, "
           "and the gain is **inversely proportional** to the finder's strength.")
 
@@ -160,17 +198,17 @@ def t4():
     print("\n\n## T4 — `mechanics_failed` BY CAUSE\n")
     print("| cell | arm | `mech_f` | nonexistent source | syntax | **EXECUTION timeout** | repeated rewrite | semantic / other |")
     print("|---|---|---|---|---|---|---|---|")
-    for cod, s in [("SL1", "p1_qwen_aided_local_schemalink"), ("L4", "p1_qwen_aided_local"),
+    for cell, s in [("SL1", "p1_qwen_aided_local_schemalink"), ("L4", "p1_qwen_aided_local"),
                    ("W1", "p1_qwen_aided_local_schemalink_dscoder"), ("LA", "p1_qwen_aided_local_schemalink_mysql"),
                    ("C1", "p1cloud_qwen_flash"), ("C4", "p1cloud_qwen_flash_mysql"),
                    ("C2", "p1cloud_ceiling_flash"), ("C3", "control_monolithic_flash_p1")]:
-        _, _, r, _, d, ca = _cel(s)
+        _, _, r, _, d, ca = _cell_stats(s)
         mf = d["mechanics_failed"]
-        arm = ROTULO.get(s, ("", "?"))[1]
+        arm = CELLS.get(s, ("", "?"))[1]
         te = ca["execution timeout"]
-        marca = f"**{te}**" if te and mf and te / mf > .5 else str(te)
-        print(f"| `{cod}` | {arm} | {mf} ({100*mf/r:.0f}%) | {ca['nonexistent source']} | "
-              f"{ca['syntax']} | {marca} | {ca['repeated rejected rewrite']} | {ca['semantic / other']} |")
+        te_cell = f"**{te}**" if te and mf and te / mf > .5 else str(te)
+        print(f"| `{cell}` | {arm} | {mf} ({100*mf/r:.0f}%) | {ca['nonexistent source']} | "
+              f"{ca['syntax']} | {te_cell} | {ca['repeated rejected rewrite']} | {ca['semantic / other']} |")
     print("\n> **Reading `mech_f` as a block FLIPS the conclusion.** In `C4`, most of it is **EXECUTION "
           "timeout** — **valid** SQL that doesn't finish within budget. It is not a writing failure and "
           "cannot be summed as one.\n"
@@ -194,61 +232,77 @@ def t6():
 
 
 def t7():
-    """T7 - S=1 adjudicated at full scale vs. on the SF1 fallback instance (reviewer request R2-D2).
+    """R2-D2 — SEPARATE S=1 AT FULL SCALE vs. DEPENDENCE ON SF1.
 
-    `perf_scale` cannot be used: it is None in all 487 accepted runs (the field is computed in the node
-    but not persisted). The split is therefore derived from two recorded signals:
-      1. `original_floor_ms` present: the full-scale original did not finish within budget, which is
-         exactly the condition under which the executor adjudicates equivalence on SF1;
-      2. `float_sensitive_sf1_only`: S=1 established only on SF1 for a query that filters on a
-         floating-point aggregate threshold (provisional, scale-fragile).
-    The two sets overlap: report their UNION as "depends on SF1", never their sum.
+    Reviewer #2 asks which lands were adjudicated at SF20 and which depended on the SF1 instance.
+    An S=1 established only on SF1 is weaker evidence.
+
+    Criterion = `full_scale()` (the SAME as `rev_r1_sf20_primary.py`, revision 2026-12-13). A TPC-DS
+    land depends on SF1 if it carries ANY of these signals:
+       1. `original_floor_ms`: the full-scale original did NOT finish within budget; SF1
+          adjudication fires exactly then and the gain is the floor's lower bound.
+       2. `float_sensitive_sf1_only`: S=1 only on SF1 AND the query compares against a
+          floating-point threshold, so the land is PROVISIONAL and scale-fragile (#17).
+       3. `metrics.execution_time.perf_scale == "SF1"`: no SF20 gain and no floor, so the executor
+          timed BOTH sides on SF1 (performance fallback).
+    IMDb: ALWAYS full scale — in the JOB cells `VERIFY_DB_URI` is the same `DB_URI`.
+
+    The previous version stated `perf_scale` was `None` in every land: it read the field at the
+    TOP level of the record, but it lives in `metrics.execution_time`. It exists since 08-24.
+    The signals OVERLAP. The "depends on SF1" column is the UNION; do not add the columns up.
     """
-    print("\n\n## T7 - S=1 AT FULL SCALE vs. SF1 FALLBACK  (R2-D2)\n")
+    print("\n\n## T7 — S=1 AT FULL SCALE vs. DEPENDENCE ON SF1  (R2-D2)\n")
     tot = collections.Counter()
     rows = []
-    for store, (cod, arm, ds, eng, finder, writer) in ROTULO.items():
-        n_land = n_floor = n_float = n_sf1 = 0
-        qs_float = set()
+    for store, (cell, arm, ds, eng, finder, writer) in CELLS.items():
+        c = collections.Counter()
+        qs_full, qs = set(), set()
         for f in glob.glob(f".cache/suggestions_{store}/*.json"):
             try:
                 r = json.load(open(f))
             except Exception:
                 continue
-            fl = FILTRO.get(store)
+            fl = STORE_FILTER.get(store)
             if fl and fl not in str(r.get("model")):
                 continue
+            w = r.get("writer"); w = w.get("model") if isinstance(w, dict) else w
+            if r.get("outcome") == "timeout" and not w:
+                continue
+            qs.add(r.get("query_hash"))
             if r.get("outcome") != "rewrite_correct":
                 continue
-            n_land += 1
             e = ((r.get("metrics") or {}).get("execution_time") or {}) or {}
-            floor = bool(e.get("original_floor_ms"))
-            flt = bool(r.get("float_sensitive_sf1_only"))
-            n_floor += floor
-            n_float += flt
-            n_sf1 += (floor or flt)          # union, not sum
-            if flt:
-                qs_float.add(r.get("query_hash"))
-            tot["lands"] += 1
-            tot["floor"] += floor
-            tot["float"] += flt
-            tot["sf1"] += (floor or flt)
-        if not n_land:
+            full = full_scale(r, ds)
+            c["lands"] += 1
+            c["full"] += full
+            if ds != "IMDb":
+                c["floor"] += bool(e.get("original_floor_ms"))
+                c["float"] += bool(r.get("float_sensitive_sf1_only"))
+                c["perf"] += (e.get("perf_scale") == "SF1")
+            if full:
+                qs_full.add(r.get("query_hash"))
+        # pairs count EVERY cell (the 542 denominator includes cells with zero lands)
+        tot["pairs"] += len(qs); tot["pairs_full"] += len(qs_full)
+        if not c["lands"]:
             continue
-        rows.append((cod, finder, n_land, n_land - n_sf1, n_floor, n_float, len(qs_float)))
-    print("| cell | FIND | accepted | SF20 direct | SF1 (original without baseline) | "
-          "float-sensitive (provisional) | float queries |")
-    print("|---|---|---|---|---|---|---|")
-    for cod, finder, n_land, direct, n_floor, n_float, q_float in rows:
-        print(f"| `{cod}` | {finder} | {n_land} | **{direct}** | "
-              f"{n_floor or '-'} | {n_float or '-'} | {q_float or '-'} |")
-    print(f"| **TOTAL** | | **{tot['lands']}** | **{tot['lands']-tot['sf1']}** | "
-          f"**{tot['floor']}** | **{tot['float']}** | |")
-    print(f"\n> {tot['lands']-tot['sf1']} of {tot['lands']} accepted runs "
-          f"({100*(tot['lands']-tot['sf1'])/tot['lands']:.0f}%) have S=1 established at full scale. "
-          f"{tot['sf1']} depend on SF1: {tot['floor']} because the original did not finish at full scale, "
-          f"{tot['float']} flagged float-sensitive; the sets overlap (union = {tot['sf1']}).")
-
+        tot.update(c)
+        rows.append((cell, finder, c, len(qs_full), len(qs)))
+    print("| cell | FIND | lands | **full scale** | depends on SF1 (union) | floor | "
+          "float-sensitive | `perf_scale` SF1 | queries at full scale |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for cell, finder, c, qf, q in rows:
+        print(f"| `{cell}` | {finder} | {c['lands']} | **{c['full']}** | {c['lands'] - c['full'] or '—'} | "
+              f"{c['floor'] or '—'} | {c['float'] or '—'} | {c['perf'] or '—'} | {qf}/{q} |")
+    print(f"| **TOTAL** | | **{tot['lands']}** | **{tot['full']}** | **{tot['lands'] - tot['full']}** | "
+          f"**{tot['floor']}** | **{tot['float']}** | **{tot['perf']}** | "
+          f"**{tot['pairs_full']}/{tot['pairs']}** |")
+    print(f"\n> **{tot['full']} of {tot['lands']} lands ({100*tot['full']/tot['lands']:.0f}%) were "
+          f"adjudicated AND timed at full scale**, covering {tot['pairs_full']}/{tot['pairs']} "
+          f"cell-query pairs.\n"
+          f"> **{tot['lands'] - tot['full']} depended on SF1** (union of {tot['floor']} floor, "
+          f"{tot['float']} float-sensitive and {tot['perf']} `perf_scale` SF1; the signals overlap).\n"
+          "> IMDb always counts as full scale; six TPC-DS lands before 08-24 lack the `perf_scale` "
+          "tag and are counted as full scale.")
 
 if __name__ == "__main__":
     main(); t2(); t3(); t4(); t6(); t7()

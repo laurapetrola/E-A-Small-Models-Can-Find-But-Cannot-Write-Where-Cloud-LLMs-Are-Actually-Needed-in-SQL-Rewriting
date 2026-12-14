@@ -26,9 +26,9 @@ import os
 import sys
 from collections import defaultdict
 
-RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, RAIZ)
-os.chdir(RAIZ)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+os.chdir(ROOT)
 
 from src.pipeline import verification as V  # noqa: E402
 

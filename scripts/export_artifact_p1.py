@@ -23,23 +23,23 @@ EXTRA = {
     "p1_qwen_aided_local_schemalink_reaoff",
     "control_monolithic_flash",
 }
-SEGREDO = re.compile(
+SECRET_RE = re.compile(
     r"(sk-[A-Za-z0-9]{16,})"
     r"|(KEY_[A-Z_]*\s*=\s*['\"]?[A-Za-z0-9\-_]{16,})"
     r"|(api[_-]?key\s*[:=]\s*['\"]?[A-Za-z0-9\-_]{16,})",
     re.I)
 
-ARVORE = [
+TREE = [
     ("src", "the pipeline — nodes, backends, S=1 gate"),
     ("scripts", "runner, cell_status, doc/figure/table generators, campaigns"),
     ("queries", "the 21 TPC-DS + 13 JOB queries, verbatim"),
     ("documentation/experiments/final/p1", "the cell docs + README + MANIFEST"),
     ("documentation/article/experimentation_article/figures", "the generated figures (PDF/PNG)"),
 ]
-SOLTOS = ["documentation/fixed_bugs.md", ".env.example", "requirements.txt", "pyproject.toml"]
+LOOSE_FILES = ["documentation/fixed_bugs.md", ".env.example", "requirements.txt", "pyproject.toml"]
 
 
-def celulas_do_paper():
+def paper_cells():
     s = set()
     for d in glob.glob("documentation/experiments/final/p1/*.md"):
         for m in re.findall(r"Cell `([a-z0-9_\-]+)`", open(d, encoding="utf-8", errors="ignore").read()):
@@ -47,10 +47,10 @@ def celulas_do_paper():
     return s
 
 
-def varre_segredos(raiz):
+def scan_secrets(root):
     """Aborts if it finds a secret. Runs AFTER copying, before declaring success."""
-    achados = []
-    for dp, _, fs in os.walk(raiz):
+    findings = []
+    for dp, _, fs in os.walk(root):
         if "/.git" in dp:
             continue
         for f in fs:
@@ -61,15 +61,15 @@ def varre_segredos(raiz):
                 txt = open(p, encoding="utf-8", errors="ignore").read()
             except Exception:
                 continue
-            for m in SEGREDO.finditer(txt):
-                achados.append((p, m.group(0)[:28]))
-    return achados
+            for m in SECRET_RE.finditer(txt):
+                findings.append((p, m.group(0)[:28]))
+    return findings
 
 
 def main():
-    cels = celulas_do_paper() | EXTRA
+    cells = paper_cells() | EXTRA
     print(f"  destination: {DEST}" + ("  (DRY-RUN)" if DRY else ""))
-    print(f"  cells to export: {len(cels)}\n")
+    print(f"  cells to export: {len(cells)}\n")
 
     if not DRY:
         if os.path.exists(DEST):
@@ -77,7 +77,7 @@ def main():
         os.makedirs(DEST)
 
     total = 0
-    for rel, desc in ARVORE:
+    for rel, desc in TREE:
         if not os.path.isdir(rel):
             print(f"  doesn't exist, skipping: {rel}"); continue
         n = sum(len(f) for _, _, f in os.walk(rel))
@@ -87,7 +87,7 @@ def main():
             shutil.copytree(rel, os.path.join(DEST, rel),
                             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
 
-    for f in SOLTOS:
+    for f in LOOSE_FILES:
         if os.path.exists(f):
             print(f"  {'[dry] ' if DRY else ''}{f}")
             if not DRY:
@@ -95,7 +95,7 @@ def main():
                 shutil.copy2(f, os.path.join(DEST, f))
 
     nf = 0
-    for s in sorted(cels):
+    for s in sorted(cells):
         src = f".cache/suggestions_{s}"
         if not os.path.isdir(src):
             print(f"  missing store: {s}"); continue
@@ -105,16 +105,16 @@ def main():
         idx = f".cache/index_{s}"
         if os.path.isdir(idx) and not DRY:
             shutil.copytree(idx, os.path.join(DEST, idx))
-    print(f"\n  {'[dry] ' if DRY else ''}stores: {len(cels)} cells · {nf} records")
+    print(f"\n  {'[dry] ' if DRY else ''}stores: {len(cells)} cells · {nf} records")
 
     if DRY:
         print("\n  (dry-run — nothing was copied)"); return
 
     print("\n  SECRET SCAN...")
-    achados = varre_segredos(DEST)
-    if achados:
-        print(f"  {len(achados)} OCCURRENCE(S) — ARTIFACT IS NOT SAFE:")
-        for p, t in achados[:10]:
+    findings = scan_secrets(DEST)
+    if findings:
+        print(f"  {len(findings)} OCCURRENCE(S) — ARTIFACT IS NOT SAFE:")
+        for p, t in findings[:10]:
             print(f"     {p}: {t}…")
         print(f"  REMOVING {DEST} for safety. Fix and re-export.")
         shutil.rmtree(DEST)

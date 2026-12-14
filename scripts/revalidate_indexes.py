@@ -31,10 +31,11 @@ import sys
 import time
 from collections import defaultdict
 
-sys.path.insert(0, "/home/laurapetrola/projects/Athena-2.0")
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)
 from dotenv import load_dotenv
 
-load_dotenv("/home/laurapetrola/projects/Athena-2.0/.env", override=False)
+load_dotenv(os.path.join(_ROOT, ".env"), override=False)
 # Must be set BEFORE the backend module is imported/called — this is the whole point of the script.
 os.environ["INDEX_VALIDATION"] = "executed"
 

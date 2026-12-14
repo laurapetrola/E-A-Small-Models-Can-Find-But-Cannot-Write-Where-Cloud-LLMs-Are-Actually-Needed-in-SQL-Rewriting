@@ -34,9 +34,9 @@ import sys
 import time
 import urllib.request
 
-RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-os.chdir(RAIZ)
-sys.path.insert(0, RAIZ)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(ROOT)
+sys.path.insert(0, ROOT)
 
 EXT = "external/sqlstorm"
 UPSTREAM = "https://raw.githubusercontent.com/SQL-Storm/SQLStorm/{commit}/v1.0/{ds}/queries/{q}"
@@ -63,156 +63,156 @@ def offline(ds: str, pool: int) -> None:
     from src.pipeline.verification import classify_own_limit
 
     commit = open(f"{EXT}/UPSTREAM_COMMIT").read().strip()
-    distintas = [r["query"] for r in csv.DictReader(open(f"{EXT}/v1.0/{ds}/distinct_queries.csv"))]
+    distinct = [r["query"] for r in csv.DictReader(open(f"{EXT}/v1.0/{ds}/distinct_queries.csv"))]
     # `rng.sample(pop, k)` does NOT give the same prefix for different k (CPython switches algorithms
     #    depending on k). A complete SHUFFLE with a seed gives a SINGLE order: --pool only cuts the prefix,
     #    so widening the pool never changes the candidates already seen. `sorted` ⇒ independent of the CSV.
-    ordem_total = sorted(distintas)
-    random.Random(SEED).shuffle(ordem_total)
-    sorteio = ordem_total[:min(pool, len(ordem_total))]
+    full_order = sorted(distinct)
+    random.Random(SEED).shuffle(full_order)
+    draw = full_order[:min(pool, len(full_order))]
 
     qdir = f"{EXT}/v1.0/{ds}/queries"
     os.makedirs(qdir, exist_ok=True)
     cands = []
-    for ordem, q in enumerate(sorteio, 1):
+    for draw_order, q in enumerate(draw, 1):
         p = f"{qdir}/{q}"
         if not os.path.exists(p):
             urllib.request.urlretrieve(UPSTREAM.format(commit=commit, ds=ds, q=q), p)
             time.sleep(0.05)   # polite to the server; no bursts
         sql = open(p).read().strip()
-        c = {"ordem": ordem, "query": q, "bytes": len(sql)}
+        c = {"draw_order": draw_order, "query": q, "bytes": len(sql)}
         try:
             ast = sqlglot.parse_one(sql, dialect="postgres")
-            tabelas = {t.name.lower() for t in ast.find_all(exp.Table)} - {
+            tables = {t.name.lower() for t in ast.find_all(exp.Table)} - {
                 cte.alias.lower() for cte in ast.find_all(exp.CTE)}
-            c.update(parse_ok=True, tabelas=sorted(tabelas),
-                     esquema_ok=bool(tabelas) and tabelas <= TPCDS_TABLES,
-                     fora_do_esquema=sorted(tabelas - TPCDS_TABLES),
+            c.update(parse_ok=True, tables=sorted(tables),
+                     schema_ok=bool(tables) and tables <= TPCDS_TABLES,
+                     outside_schema=sorted(tables - TPCDS_TABLES),
                      order_by_class=classify_own_limit(sql),
                      n_joins=len(list(ast.find_all(exp.Join))),
                      n_subqueries=len(list(ast.find_all(exp.Subquery))),
-                     tem_cte=bool(list(ast.find_all(exp.CTE))),
-                     tem_window=bool(list(ast.find_all(exp.Window))))
+                     has_cte=bool(list(ast.find_all(exp.CTE))),
+                     has_window=bool(list(ast.find_all(exp.Window))))
         except Exception as e:
-            c.update(parse_ok=False, erro=str(e).splitlines()[0][:160])
-        c["offline_ok"] = bool(c.get("parse_ok") and c.get("esquema_ok"))
+            c.update(parse_ok=False, error=str(e).splitlines()[0][:160])
+        c["offline_ok"] = bool(c.get("parse_ok") and c.get("schema_ok"))
         cands.append(c)
 
     os.makedirs(OUTDIR, exist_ok=True)
-    json.dump({"fonte": "SQLStorm v1.0 (Schmidt, Leis, Boncz, Neumann, PVLDB 18, 2025), MIT",
+    json.dump({"source": "SQLStorm v1.0 (Schmidt, Leis, Boncz, Neumann, PVLDB 18, 2025), MIT",
                "upstream_commit": commit, "dataset": ds, "seed": SEED, "pool": len(cands),
-               "universo_distinto": len(distintas),
-               "regra": "sorteio uniforme com semente fixa sobre as distintas; selecao final = primeiras N "
-                        "na ordem do sorteio que passem os filtros objetivos; nenhuma escolha manual",
-               "candidatas": cands}, open(_manifest_path(ds), "w"), indent=1, ensure_ascii=False)
+               "distinct_universe": len(distinct),
+               "rule": "uniform draw with a fixed seed over the distinct queries; final selection = first N "
+                        "in draw order that pass the objective filters; no manual choice",
+               "candidates": cands}, open(_manifest_path(ds), "w"), indent=1, ensure_ascii=False)
 
     from collections import Counter
     ok = [c for c in cands if c["offline_ok"]]
-    print(f"== OFFLINE {ds} · seed {SEED} · {len(cands)} drawn out of {len(distintas)} distinct")
+    print(f"== OFFLINE {ds} · seed {SEED} · {len(cands)} drawn out of {len(distinct)} distinct")
     print(f"   parse ok: {sum(c.get('parse_ok', False) for c in cands)} · TPC-DS schema ok: {len(ok)}")
     print(f"   order_by_class (of the ok ones): {dict(Counter(c['order_by_class'] for c in ok))}")
-    print(f"   with CTE: {sum(c['tem_cte'] for c in ok)} · with window: {sum(c['tem_window'] for c in ok)} · "
+    print(f"   with CTE: {sum(c['has_cte'] for c in ok)} · with window: {sum(c['has_window'] for c in ok)} · "
           f"median joins: {sorted(c['n_joins'] for c in ok)[len(ok)//2] if ok else '-'}")
-    fora = Counter(t for c in cands for t in c.get("fora_do_esquema", []))
-    if fora:
-        print(f"   tables outside the schema: {dict(fora.most_common(5))}")
+    outside = Counter(t for c in cands for t in c.get("outside_schema", []))
+    if outside:
+        print(f"   tables outside the schema: {dict(outside.most_common(5))}")
     print(f"   → {_manifest_path(ds)}")
 
 
-CHAIN_LOG = "logs/campanhas/rev_r2_d3.log"
+CHAIN_LOG = "logs/campaigns/rev_r2_d3.log"
 QUERIES_DIR = "queries/sqlstorm/TPCDS"     # outside run_matrix's default --dirs (curated heldout non-curated)
 
 
-def _passo2_fechado() -> None:
+def _step2_closed() -> None:
     """Refuses to run while Step 2 has not closed: measuring latencies now would contaminate its own."""
     import subprocess
-    vivos = subprocess.run(["bash", "-c", "ps -eo args --no-headers | grep -E "
+    live = subprocess.run(["bash", "-c", "ps -eo args --no-headers | grep -E "
                             "'[r]ev_r2_d3[.]sh|[r]un_matrix[.]py|[r]un_fixed_strategy_arm[.]py|[r]ev_r1_sqlstorm[.]sh'"],
                            capture_output=True, text=True).stdout.strip()
-    if vivos:
-        sys.exit(f"a measurement chain is running — not measuring anything now:\n{vivos}")
-    if not (os.path.exists(CHAIN_LOG) and "opção (b) — FIM" in open(CHAIN_LOG).read()):
-        sys.exit(f"Step 2 has not yet written 'opção (b) — FIM' to {CHAIN_LOG}")
+    if live:
+        sys.exit(f"a measurement chain is running — not measuring anything now:\n{live}")
+    if not (os.path.exists(CHAIN_LOG) and "option (b) — END" in open(CHAIN_LOG).read()):
+        sys.exit(f"Step 2 has not yet written 'option (b) — END' to {CHAIN_LOG}")
 
 
-def _ordem_de_selecao(cands: list[dict], prioridade_nolimit: bool) -> list[dict]:
+def _selection_order(cands: list[dict], nolimit_priority: bool) -> list[dict]:
     """The order in which candidates are measured. Pre-registered rule (04/12, before measuring any
     query on the database): with priority, first ALL `nolimit` ones in draw order and only then the
     rest, also in draw order. There is still no manual choice: the criterion is
     syntactic (`classify_own_limit`) and was recorded in the manifest BEFORE the measurement."""
-    if not prioridade_nolimit:
+    if not nolimit_priority:
         return list(cands)
     return ([c for c in cands if c.get("order_by_class") == "nolimit"]
             + [c for c in cands if c.get("order_by_class") != "nolimit"])
 
 
-def db_filter(ds: str, n: int, lo: float, hi: float, prioridade_nolimit: bool) -> None:
+def db_filter(ds: str, n: int, lo: float, hi: float, nolimit_priority: bool) -> None:
     """ONLY AFTER STEP 2. Measures each candidate at SF20, in selection order, until it has N.
 
     READ-ONLY: SELECTs with a per-session `statement_timeout`. Row counting in STREAMING
        (`stream_results`): 72% of the candidates have no LIMIT and a `fetchall` of millions of rows
        would measure Python's memory, not the database."""
-    _passo2_fechado()
+    _step2_closed()
     from dotenv import dotenv_values
     from sqlalchemy import create_engine, text
 
     man = json.load(open(_manifest_path(ds)))
-    if man.get("selecao"):
-        sys.exit("the manifest already has a `selecao` — not overwriting it (delete it by hand if deliberate)")
+    if man.get("selection"):
+        sys.exit("the manifest already has a `selection` — not overwriting it (delete it by hand if deliberate)")
     uri = dotenv_values(".env")["DB_URI"]
     if not uri.endswith(":5438/tpcds"):
         sys.exit(f"DB_URI is not SF20 :5438/tpcds")
     eng = create_engine(uri)
 
-    def _corre(conn, sql):
-        t0 = time.perf_counter(); n_linhas = 0
+    def _run(conn, sql):
+        t0 = time.perf_counter(); n_rows = 0
         res = conn.execution_options(stream_results=True, max_row_buffer=5000).execute(text(sql))
         for _ in res:
-            n_linhas += 1
-        return time.perf_counter() - t0, n_linhas
+            n_rows += 1
+        return time.perf_counter() - t0, n_rows
 
-    ordem = _ordem_de_selecao(man["candidatas"], prioridade_nolimit)
-    sel, motivos, medidas = [], {}, {}
-    for c in ordem:
+    order = _selection_order(man["candidates"], nolimit_priority)
+    sel, reasons, measurements = [], {}, {}
+    for c in order:
         if len(sel) >= n:
             break
         if not c["offline_ok"]:
-            motivos[c["query"]] = "offline"; continue
+            reasons[c["query"]] = "offline"; continue
         sql = open(f"{EXT}/v1.0/{ds}/queries/{c['query']}").read().strip().rstrip(";")
         try:
             with eng.connect() as conn:
                 conn.execute(text(f"SET statement_timeout = '{int(hi * 1000)}ms'"))
-                _corre(conn, sql)                                  # warm-up: discarded
-                dt, linhas = _corre(conn, sql)
+                _run(conn, sql)                                  # warm-up: discarded
+                dt, rows = _run(conn, sql)
                 conn.rollback()
         except Exception as e:
-            motivos[c["query"]] = ("timeout>%ss" % hi) if "timeout" in str(e).lower() else "erro"
-            medidas[c["query"]] = {"erro": str(e).splitlines()[0][:200]}
+            reasons[c["query"]] = ("timeout>%ss" % hi) if "timeout" in str(e).lower() else "error"
+            measurements[c["query"]] = {"error": str(e).splitlines()[0][:200]}
             continue
-        medidas[c["query"]] = {"latencia_s": round(dt, 3), "linhas": linhas}
-        if not linhas:
-            motivos[c["query"]] = "vazia"; continue
+        measurements[c["query"]] = {"latency_s": round(dt, 3), "rows": rows}
+        if not rows:
+            reasons[c["query"]] = "empty"; continue
         if dt < lo:
-            motivos[c["query"]] = f"<{lo}s"; continue
+            reasons[c["query"]] = f"<{lo}s"; continue
         # 05/12: `statement_timeout` only cuts EXECUTION on the server; the streaming read time
         #    adds up outside it. The 1st pass let in 2 queries above the ceiling (23.8 s). The
         #    pre-registered rule is about TOTAL time ⇒ apply it here too.
         if dt > hi:
-            motivos[c["query"]] = "timeout>%ss" % hi; continue
-        sel.append({"query": c["query"], "ordem_sorteio": c["ordem"], "order_by_class": c["order_by_class"],
-                    "latencia_s": round(dt, 3), "linhas": linhas, "mais_de_100_linhas": linhas > 100})
-    man["selecao"] = {"n_pedido": n, "n": len(sel), "lo_s": lo, "hi_s": hi,
-                      "prioridade_nolimit": prioridade_nolimit,
-                      "regra_ordem": ("nolimit primeiro, na ordem do sorteio; depois as restantes" if prioridade_nolimit
-                                      else "ordem do sorteio"),
-                      "medido_em": time.strftime("%Y-%m-%d %H:%M:%S"), "db": "SF20 :5438/tpcds",
-                      "queries": sel, "descartes": motivos, "medidas": medidas}
+            reasons[c["query"]] = "timeout>%ss" % hi; continue
+        sel.append({"query": c["query"], "draw_order": c["draw_order"], "order_by_class": c["order_by_class"],
+                    "latency_s": round(dt, 3), "rows": rows, "more_than_100_rows": rows > 100})
+    man["selection"] = {"n_requested": n, "n": len(sel), "lo_s": lo, "hi_s": hi,
+                      "nolimit_priority": nolimit_priority,
+                      "order_rule": ("nolimit first, in draw order; then the rest" if nolimit_priority
+                                      else "draw order"),
+                      "measured_at": time.strftime("%Y-%m-%d %H:%M:%S"), "db": "SF20 :5438/tpcds",
+                      "queries": sel, "discards": reasons, "measurements": measurements}
     json.dump(man, open(_manifest_path(ds), "w"), indent=1, ensure_ascii=False)
     from collections import Counter
-    print(f"== DB-FILTER {ds}: {len(sel)}/{n} selected · discards {dict(Counter(motivos.values()))}")
+    print(f"== DB-FILTER {ds}: {len(sel)}/{n} selected · discards {dict(Counter(reasons.values()))}")
     print(f"   per class: {dict(Counter(q['order_by_class'] for q in sel))}")
     print(f"   with MORE THAN 100 rows (where the full_multiset gate stops being empty): "
-          f"{sum(q['mais_de_100_linhas'] for q in sel)}")
+          f"{sum(q['more_than_100_rows'] for q in sel)}")
     if len(sel) < n:
         print(f"   only {len(sel)} < {n}: run --offline with a larger --pool and repeat (the draw prefix "
               f"is kept: the first 300 do not change).")
@@ -222,24 +222,24 @@ def emit(ds: str) -> None:
     """Writes the selected ones in the format run_matrix reads: `queries/sqlstorm/TPCDS/ss_<id>.json`
     with `{"sql": ...}`. Refuses if the folder already has files with different SQL (never overwrites)."""
     man = json.load(open(_manifest_path(ds)))
-    sel = (man.get("selecao") or {}).get("queries")
+    sel = (man.get("selection") or {}).get("queries")
     if not sel:
-        sys.exit("no `selecao` in the manifest — run --db-filter first (after Step 2)")
+        sys.exit("no `selection` in the manifest — run --db-filter first (after Step 2)")
     os.makedirs(QUERIES_DIR, exist_ok=True)
-    escritos = iguais = 0
+    written = identical = 0
     for q in sel:
         sid = q["query"].removesuffix(".sql")
         sql = open(f"{EXT}/v1.0/{ds}/queries/{q['query']}").read().strip().rstrip(";").strip()
-        alvo = f"{QUERIES_DIR}/ss_{sid}.json"
+        target = f"{QUERIES_DIR}/ss_{sid}.json"
         doc = {"sql": sql, "source": f"SQLStorm v1.0 {ds} {q['query']} @ {man['upstream_commit'][:12]}",
-               "ordem_sorteio": q["ordem_sorteio"], "order_by_class": q["order_by_class"]}
-        if os.path.exists(alvo):
-            if json.load(open(alvo))["sql"] != sql:
-                sys.exit(f"Error: {alvo} already exists with different SQL — not overwriting")
-            iguais += 1; continue
-        json.dump(doc, open(alvo, "w"), indent=1, ensure_ascii=False)
-        escritos += 1
-    print(f"== EMIT: {escritos} written, {iguais} already identical → {QUERIES_DIR}/ ({len(sel)} in total)")
+               "draw_order": q["draw_order"], "order_by_class": q["order_by_class"]}
+        if os.path.exists(target):
+            if json.load(open(target))["sql"] != sql:
+                sys.exit(f"Error: {target} already exists with different SQL — not overwriting")
+            identical += 1; continue
+        json.dump(doc, open(target, "w"), indent=1, ensure_ascii=False)
+        written += 1
+    print(f"== EMIT: {written} written, {identical} already identical → {QUERIES_DIR}/ ({len(sel)} in total)")
 
 
 def main() -> None:
@@ -247,8 +247,8 @@ def main() -> None:
     ap.add_argument("--dataset", default="tpcds", choices=["tpcds", "job"])
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--db-filter", action="store_true")
-    ap.add_argument("--emit", action="store_true", help="selecionadas → queries/sqlstorm/TPCDS/*.json")
-    ap.add_argument("--sem-prioridade-nolimit", action="store_true",
+    ap.add_argument("--emit", action="store_true", help="selected → queries/sqlstorm/TPCDS/*.json")
+    ap.add_argument("--no-nolimit-priority", action="store_true",
                     help="disables the pre-registered priority for queries without their own LIMIT")
     ap.add_argument("--pool", type=int, default=POOL)
     ap.add_argument("--n", type=int, default=40)
@@ -258,7 +258,7 @@ def main() -> None:
     if a.offline:
         offline(a.dataset, a.pool)
     if a.db_filter:
-        db_filter(a.dataset, a.n, a.lo, a.hi, not a.sem_prioridade_nolimit)
+        db_filter(a.dataset, a.n, a.lo, a.hi, not a.no_nolimit_priority)
     if a.emit:
         emit(a.dataset)
     if not (a.offline or a.db_filter or a.emit):

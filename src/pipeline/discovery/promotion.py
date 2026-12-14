@@ -1,6 +1,6 @@
 """Discovery promotion — AGNOSTIC orchestration of the pre-registered policy.
 
-See documentation/methodology/metodologia.md (§3). The promotion criteria and the orchestration are
+See the methodology notes (§3). The promotion criteria and the orchestration are
 universal (SQL / graph / document). Promotion no longer writes architecture B (a transform) by
 itself: it REPORTS the clusters that pass the criteria as CANDIDATES for a human to formalize by
 hand-writing a deterministic detector. Auto-synthesis of transform code was removed (it could not

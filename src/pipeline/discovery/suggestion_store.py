@@ -75,7 +75,7 @@ def save_run(
         "production_path": production_path,  # PROVENANCE: how the SQL was produced —
         # detector:<transform> (system wrote it, NO LLM) | free_form (LLM wrote it) |
         # free_form_corrected:<local|cloud> (LLM wrote it, coder repaired it) | no_change. Makes every
-        # record state WHICH method reached the answer (Pilar 2 detector vs Pilar 1 free-form vs assisted).
+        # record state WHICH method reached the answer (Pillar 2 detector vs Pillar 1 free-form vs assisted).
         "corrector_rescued": corrector_rescued,  # PATH: True = a class-(b) attempt the corrector mechanically
         # repaired into an approved rewrite (model REACHED the technique, coder cleaned the WRITE). Separates
         # "model alone (a)" from "model + mechanical assist (b→a)" — the FIND capability signal stays
@@ -139,8 +139,8 @@ def save_index_run(
     """Persist the INDEX-axis discovery signal (EXPLORE mode only) — the index analog of save_run.
     Records WHICH index candidates the LLM recommended + the SIMULATED outcome (benefit, helped?,
     workload impact) + the MODEL (so we can see what a weak model recommends vs a strong one — the
-    Pilar-1-for-indexes baseline) + the causal `rewrite_hints` (the "why", e.g. LIKE→GIN). This is the
-    corpus a future DETERMINISTIC index-candidate generator ('Pilar 2 for indexes') will be mined from:
+    Pillar-1-for-indexes baseline) + the causal `rewrite_hints` (the "why", e.g. LIKE→GIN). This is the
+    corpus a future DETERMINISTIC index-candidate generator ('Pillar 2 for indexes') will be mined from:
     which (table/column/index_type) recurrently HELP. Empty list → no-op."""
     if not recommendations:
         return

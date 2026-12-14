@@ -40,14 +40,14 @@ import re
 import statistics as st
 from collections import defaultdict
 
-RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def rotulos() -> dict[str, tuple]:
+def load_cells() -> dict[str, tuple]:
     """The canonical map of the 28 cells, read from gen_table_T1.py — do not duplicate it here.
     A second copy would silently diverge, and the published number would come from one of them."""
-    src = open(os.path.join(RAIZ, "scripts", "gen_table_T1.py")).read()
-    blk = src[src.index("ROTULO = {"):src.index("FILTRO =")]
+    src = open(os.path.join(ROOT, "scripts", "gen_table_T1.py")).read()
+    blk = src[src.index("CELLS = {"):src.index("STORE_FILTER =")]
     out = {}
     for m in re.finditer(
         r'"([^"]+)":\s*\(\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)"\s*\)',
@@ -57,21 +57,21 @@ def rotulos() -> dict[str, tuple]:
     return out
 
 
-def carregar() -> list[dict]:
+def load_records() -> list[dict]:
     recs = []
-    for store, (cod, arm, ds, eng, acha, escreve) in rotulos().items():
-        d = os.path.join(RAIZ, ".cache", "suggestions_" + store)
+    for store, (cell, arm, ds, eng, finder, writer) in load_cells().items():
+        d = os.path.join(ROOT, ".cache", "suggestions_" + store)
         if not os.path.isdir(d):
-            d = os.path.join(RAIZ, ".cache", store)
+            d = os.path.join(ROOT, ".cache", store)
         for f in glob.glob(os.path.join(d, "*.json")):
             try:
                 r = json.load(open(f))
             except Exception:
                 continue
-            # T1's FILTRO: `tpcds_mysql` is a MIXED store (plan + noplan regime); only noplan is P1.
+            # T1's STORE_FILTER: `tpcds_mysql` is a MIXED store (plan + noplan regime); only noplan is P1.
             if store == "tpcds_mysql" and "noplan" not in (r.get("model") or ""):
                 continue
-            r["_cod"], r["_arm"], r["_ds"], r["_eng"] = cod, arm, ds, eng
+            r["_cell"], r["_arm"], r["_ds"], r["_eng"] = cell, arm, ds, eng
             recs.append(r)
     return recs
 
@@ -100,29 +100,29 @@ def main() -> None:
     ap.add_argument("--out", default=".cache/_r1d3_speedup_distribution.json")
     a = ap.parse_args()
 
-    recs = carregar()
+    recs = load_records()
     lands = [r for r in recs if r.get("outcome") == "rewrite_correct"]
 
     # ── 1. SPEEDUP DISTRIBUTION ────────────────────────────────────────────────────────────
-    # `medidos` requires original_ms AND optimized_ms. `limite` are the ones that only have the "≥".
-    medidos = [r for r in lands if et(r).get("original_ms") and et(r).get("optimized_ms")]
-    limite = [r for r in lands if not et(r).get("original_ms") and et(r).get("improvement_lower_bound_pct")]
-    melhoria = [et(r)["improvement_pct"] for r in medidos if et(r).get("improvement_pct") is not None]
-    speedup = [et(r)["original_ms"] / et(r)["optimized_ms"] for r in medidos if et(r)["optimized_ms"]]
-    lb = [et(r)["improvement_lower_bound_pct"] for r in limite]
+    # `measured` requires original_ms AND optimized_ms. `lower_bound` are the ones that only have the "≥".
+    measured = [r for r in lands if et(r).get("original_ms") and et(r).get("optimized_ms")]
+    lower_bound = [r for r in lands if not et(r).get("original_ms") and et(r).get("improvement_lower_bound_pct")]
+    improvement = [et(r)["improvement_pct"] for r in measured if et(r).get("improvement_pct") is not None]
+    speedup = [et(r)["original_ms"] / et(r)["optimized_ms"] for r in measured if et(r)["optimized_ms"]]
+    lb = [et(r)["improvement_lower_bound_pct"] for r in lower_bound]
 
     print("=" * 78)
     print("1. SPEEDUP DISTRIBUTION  (only lands with a MEASURED gain)")
     print("=" * 78)
     print(f"  runs in the corpus  : {len(recs)}")
     print(f"  lands (S=1 + gain)  : {len(lands)}")
-    print(f"  ├─ MEASURED gain    : {len(medidos)}")
-    print(f"  └─ LOWER BOUND only : {len(limite)}   NOT included in the statistics below")
-    if melhoria:
-        print(f"\n  improvement %  median {st.median(melhoria):6.1f}   mean {st.fmean(melhoria):6.1f}")
-        print(f"              p25 {pct(melhoria,.25):5.1f} · p50 {pct(melhoria,.50):5.1f} · "
-              f"p75 {pct(melhoria,.75):5.1f} · p90 {pct(melhoria,.90):5.1f}")
-        print(f"              range {min(melhoria):.1f} to {max(melhoria):.1f}")
+    print(f"  ├─ MEASURED gain    : {len(measured)}")
+    print(f"  └─ LOWER BOUND only : {len(lower_bound)}   NOT included in the statistics below")
+    if improvement:
+        print(f"\n  improvement %  median {st.median(improvement):6.1f}   mean {st.fmean(improvement):6.1f}")
+        print(f"              p25 {pct(improvement,.25):5.1f} · p50 {pct(improvement,.50):5.1f} · "
+              f"p75 {pct(improvement,.75):5.1f} · p90 {pct(improvement,.90):5.1f}")
+        print(f"              range {min(improvement):.1f} to {max(improvement):.1f}")
     if speedup:
         print(f"\n  speedup   GEOMETRIC mean {geo(speedup):.2f}x   median {st.median(speedup):.2f}x")
         print(f"              max {max(speedup):.1f}x · min {min(speedup):.2f}x")
@@ -130,7 +130,7 @@ def main() -> None:
         #    original of ~0.2 ms: it is division by almost-zero, not an optimization of five orders of
         #    magnitude. ⇒ NEVER cite the raw maximum in the paper. The geometric mean over the
         #    >1s subset is the defensible number, and that is the one reported.
-        sub = [et(r)["original_ms"] / et(r)["optimized_ms"] for r in medidos
+        sub = [et(r)["original_ms"] / et(r)["optimized_ms"] for r in measured
                if et(r)["optimized_ms"] and et(r)["original_ms"] > 1000]
         if sub:
             print(f"  baseline >1s only (n={len(sub)}): geometric {geo(sub):.2f}x · "
@@ -142,27 +142,27 @@ def main() -> None:
 
     # ── 2. REGRESSIONS ─────────────────────────────────────────────────────────────────────────
     # Over ALL outcomes with both times: a slower rewrite is `no_gain`.
-    comparaveis = [r for r in recs if et(r).get("original_ms") and et(r).get("optimized_ms")]
-    piores = [(et(r)["improvement_pct"], r) for r in comparaveis
+    comparable = [r for r in recs if et(r).get("original_ms") and et(r).get("optimized_ms")]
+    regressed = [(et(r)["improvement_pct"], r) for r in comparable
               if et(r).get("improvement_pct") is not None and et(r)["improvement_pct"] < 0]
     print("\n" + "=" * 78)
     print("2. REGRESSIONS  (rewrite SLOWER than the original) — tail risk")
     print("=" * 78)
-    print(f"  executions with both times measured  : {len(comparaveis)}")
-    print(f"  of which REGRESSED                   : {len(piores)}"
-          f"  ({100*len(piores)/len(comparaveis):.1f}%)" if comparaveis else "")
-    if piores:
+    print(f"  executions with both times measured  : {len(comparable)}")
+    print(f"  of which REGRESSED                   : {len(regressed)}"
+          f"  ({100*len(regressed)/len(comparable):.1f}%)" if comparable else "")
+    if regressed:
         # A PERCENTAGE OVER A SUB-SECOND BASELINE IS NOISE, NOT TAIL RISK. An original of
         #    0.2 ms that becomes 200 ms is "−100,000%" and means nothing operationally: it is
         #    200 ms. Reporting only the percentage produces a number the reviewer destroys in one
         #    line. ⇒ Split by the SAME bands as the gain threshold (executor.py:109) and give the
         #    tail risk also in ABSOLUTE MILLISECONDS, which is what hurts in practice.
-        def banda(ms: float) -> str:
+        def band(ms: float) -> str:
             return "<=1s" if ms <= 1000 else ("1-10s" if ms <= 10000 else ">10s")
 
         for b in ("<=1s", "1-10s", ">10s"):
-            sub = [(p, r) for p, r in piores if banda(et(r)["original_ms"]) == b]
-            comp = [r for r in comparaveis if banda(et(r)["original_ms"]) == b]
+            sub = [(p, r) for p, r in regressed if band(et(r)["original_ms"]) == b]
+            comp = [r for r in comparable if band(et(r)["original_ms"]) == b]
             if not comp:
                 continue
             mags = sorted(p for p, _ in sub)
@@ -173,15 +173,15 @@ def main() -> None:
                 print(f"  median {st.median(mags):7.1f}%  worst +{abs_ms[-1]:.0f}ms")
             else:
                 print()
-        abs_all = sorted(((et(r)["optimized_ms"] - et(r)["original_ms"]), p, r) for p, r in piores)
+        abs_all = sorted(((et(r)["optimized_ms"] - et(r)["original_ms"]), p, r) for p, r in regressed)
         print("  the 5 worst in ABSOLUTE TIME (what a user would feel):")
         for d_ms, p, r in abs_all[-5:][::-1]:
             e = et(r)
-            print(f"    +{d_ms:9.0f}ms ({p:9.1f}%)  {r['_cod']:8s} {r.get('outcome',''):16s} "
+            print(f"    +{d_ms:9.0f}ms ({p:9.1f}%)  {r['_cell']:8s} {r.get('outcome',''):16s} "
                   f"{e['original_ms']:9.0f} -> {e['optimized_ms']:9.0f}ms")
-        aceitas = [p for p, r in piores if r.get("outcome") == "rewrite_correct"]
-        print(f"  regressions ACCEPTED as a land: {len(aceitas)}" +
-              ("   ⇒ the gain threshold is working" if not aceitas else "   INVESTIGATE"))
+        accepted = [p for p, r in regressed if r.get("outcome") == "rewrite_correct"]
+        print(f"  regressions ACCEPTED as a land: {len(accepted)}" +
+              ("   ⇒ the gain threshold is working" if not accepted else "   INVESTIGATE"))
 
     # ── 3. AGGREGATE WORKLOAD REDUCTION, per cell ───────────────────────────────────────────
     # Per (cell, query): median of the baseline vs BEST accepted rewrite. Median, not a sum of
@@ -189,21 +189,21 @@ def main() -> None:
     print("\n" + "=" * 78)
     print("3. AGGREGATE WORKLOAD REDUCTION  (only queries with a measured-gain land)")
     print("=" * 78)
-    porcel = defaultdict(lambda: defaultdict(lambda: {"base": [], "opt": []}))
-    for r in medidos:
-        s = porcel[r["_cod"]][r.get("query_hash")]
+    per_cell = defaultdict(lambda: defaultdict(lambda: {"base": [], "opt": []}))
+    for r in measured:
+        s = per_cell[r["_cell"]][r.get("query_hash")]
         s["base"].append(et(r)["original_ms"])
         s["opt"].append(et(r)["optimized_ms"])
     print(f"  {'cell':9s} {'queries':>7s} {'baseline(s)':>12s} {'best(s)':>11s} {'reduction':>9s}")
-    agreg = {}
-    for cod in sorted(porcel):
-        qs = porcel[cod]
+    aggregate = {}
+    for cell in sorted(per_cell):
+        qs = per_cell[cell]
         b = sum(st.median(v["base"]) for v in qs.values()) / 1000
         o = sum(min(v["opt"]) for v in qs.values()) / 1000
         red = 100 * (b - o) / b if b else 0
-        agreg[cod] = {"queries": len(qs), "baseline_s": round(b, 2), "melhor_s": round(o, 2),
-                      "reducao_pct": round(red, 1)}
-        print(f"  {cod:9s} {len(qs):7d} {b:12.2f} {o:11.2f} {red:8.1f}%")
+        aggregate[cell] = {"queries": len(qs), "baseline_s": round(b, 2), "best_s": round(o, 2),
+                      "reduction_pct": round(red, 1)}
+        print(f"  {cell:9s} {len(qs):7d} {b:12.2f} {o:11.2f} {red:8.1f}%")
     print("  `best` = the FASTEST accepted rewrite per query ⇒ it is a CEILING per cell,")
     print("     not what a single execution delivers. Declare it as such.")
 
@@ -213,22 +213,22 @@ def main() -> None:
     print("4. AMORTIZATION BREAK-EVEN  (repeated executions to pay for the inference)")
     print("=" * 78)
     be_prod, be_tot = [], []
-    for r in medidos:
+    for r in measured:
         e, m = et(r), (r.get("metrics") or {})
-        poupa = e["original_ms"] - e["optimized_ms"]
-        if poupa <= 0:
+        saving = e["original_ms"] - e["optimized_ms"]
+        if saving <= 0:
             continue
         tot = m.get("total_inference_ms") or r.get("inference_ms")
         # The labeler is OUR instrument, not a user cost ⇒ out of the product number.
         prod = (tot - (m.get("labeler_inference_ms") or 0)) if tot else None
         if prod:
-            be_prod.append(math.ceil(prod / poupa))
+            be_prod.append(math.ceil(prod / saving))
         if tot:
-            be_tot.append(math.ceil(tot / poupa))
-    for rot, xs in (("PRODUCT (FIND+WRITE, no labeler)", be_prod),
+            be_tot.append(math.ceil(tot / saving))
+    for label, xs in (("PRODUCT (FIND+WRITE, no labeler)", be_prod),
                     ("with the labeler included", be_tot)):
         if xs:
-            print(f"  {rot:36s} n={len(xs):3d}  median {st.median(xs):6.0f}x  "
+            print(f"  {label:36s} n={len(xs):3d}  median {st.median(xs):6.0f}x  "
                   f"p25 {pct(xs,.25):5.0f}x · p75 {pct(xs,.75):6.0f}x  "
                   f"min {min(xs)}x · max {max(xs)}x")
     # MEASURED 21/11: the labeler does NOT move the median (134x in both) — it only moves the tail (p25 18 vs
@@ -243,37 +243,42 @@ def main() -> None:
     # THE BREAK-EVEN ONLY MEANS SOMETHING FOR A BASELINE >1s. With a sub-second baseline the saving is
     #    milliseconds, and dividing ~90 s of inference by 0.5 ms gives 574,457 executions — a number that
     #    describes the arithmetic, not the engineering. ⇒ The line below is the one that goes into the paper.
-    be_pesado = []
-    for r in medidos:
+    be_heavy = []
+    for r in measured:
         e, m = et(r), (r.get("metrics") or {})
-        poupa = e["original_ms"] - e["optimized_ms"]
+        saving = e["original_ms"] - e["optimized_ms"]
         tot = m.get("total_inference_ms") or r.get("inference_ms")
-        if poupa > 0 and tot and e["original_ms"] > 1000:
-            be_pesado.append(math.ceil((tot - (m.get("labeler_inference_ms") or 0)) / poupa))
-    if be_pesado:
-        print(f"\n  baseline >1s ONLY (n={len(be_pesado)}): median {st.median(be_pesado):.0f}x · "
-              f"p25 {pct(be_pesado,.25):.0f}x · p75 {pct(be_pesado,.75):.0f}x · max {max(be_pesado)}x")
-        print(f"     {100*sum(1 for x in be_pesado if x<=10)/len(be_pesado):.0f}% pay for themselves in "
-              f"≤10 executions · {100*sum(1 for x in be_pesado if x<=100)/len(be_pesado):.0f}% in ≤100")
+        if saving > 0 and tot and e["original_ms"] > 1000:
+            be_heavy.append(math.ceil((tot - (m.get("labeler_inference_ms") or 0)) / saving))
+    if be_heavy:
+        print(f"\n  baseline >1s ONLY (n={len(be_heavy)}): median {st.median(be_heavy):.0f}x · "
+              f"p25 {pct(be_heavy,.25):.0f}x · p75 {pct(be_heavy,.75):.0f}x · max {max(be_heavy)}x")
+        print(f"     {100*sum(1 for x in be_heavy if x<=10)/len(be_heavy):.0f}% pay for themselves in "
+              f"≤10 executions · {100*sum(1 for x in be_heavy if x<=100)/len(be_heavy):.0f}% in ≤100")
         print("     THIS is the line to cite; the global one is contaminated by sub-second baselines")
 
-    saida = {
+    output = {
         "runs_corpus": len(recs), "lands": len(lands),
-        "ganho_medido": len(medidos), "so_limite_inferior": len(limite),
-        "melhoria_pct": {"mediana": round(st.median(melhoria), 2) if melhoria else None,
-                         "media": round(st.fmean(melhoria), 2) if melhoria else None,
-                         "p25": pct(melhoria, .25), "p75": pct(melhoria, .75), "p90": pct(melhoria, .90)},
-        "speedup": {"geometrico": round(geo(speedup), 3) if speedup else None,
-                    "mediana": round(st.median(speedup), 3) if speedup else None,
+        "measured_gain": len(measured), "lower_bound_only": len(lower_bound),
+        "improvement_pct": {"median": round(st.median(improvement), 2) if improvement else None,
+                         "mean": round(st.fmean(improvement), 2) if improvement else None,
+                         "p25": pct(improvement, .25), "p75": pct(improvement, .75), "p90": pct(improvement, .90)},
+        "speedup": {"geometric": round(geo(speedup), 3) if speedup else None,
+                    "median": round(st.median(speedup), 3) if speedup else None,
                     "max": round(max(speedup), 2) if speedup else None},
-        "regressoes": {"comparaveis": len(comparaveis), "n": len(piores),
-                       "pct": round(100 * len(piores) / len(comparaveis), 2) if comparaveis else None,
-                       "pior_pct": round(min(p for p, _ in piores), 2) if piores else None},
-        "reducao_agregada_por_celula": agreg,
-        "break_even": {"produto_mediana": st.median(be_prod) if be_prod else None,
-                       "com_labeler_mediana": st.median(be_tot) if be_tot else None},
+        "regressions": {"comparable": len(comparable), "n": len(regressed),
+                       "pct": round(100 * len(regressed) / len(comparable), 2) if comparable else None,
+                       "worst_pct": round(min(p for p, _ in regressed), 2) if regressed else None},
+        "aggregate_reduction_per_cell": aggregate,
+        "break_even": {"product_median": st.median(be_prod) if be_prod else None,
+                       "with_labeler_median": st.median(be_tot) if be_tot else None},
     }
-    json.dump(saida, open(os.path.join(RAIZ, a.out), "w"), indent=1, ensure_ascii=False)
+    out_path = os.path.join(ROOT, a.out)
+    # Never overwrite an output this version did not write: the historical
+    #    `.cache/_r1d3_speedup_distribution.json` predates the English key names.
+    if os.path.exists(out_path) and "measured_gain" not in json.load(open(out_path)):
+        raise SystemExit(f"{a.out} uses an older key schema — not overwriting it; pass a different --out")
+    json.dump(output, open(out_path, "w"), indent=1, ensure_ascii=False)
     print(f"\n  → {a.out}")
 
     if a.latex:
@@ -283,9 +288,9 @@ def main() -> None:
         print(r"\textbf{Cell} & \textbf{Queries} & \textbf{Baseline (s)} & "
               r"\textbf{Best accepted (s)} & \textbf{Reduction} \\")
         print(r"\midrule")
-        for cod, v in sorted(agreg.items()):
-            print(f"{cod} & {v['queries']} & {v['baseline_s']:.2f} & {v['melhor_s']:.2f} & "
-                  f"{v['reducao_pct']:.1f}\\% \\\\")
+        for cell, v in sorted(aggregate.items()):
+            print(f"{cell} & {v['queries']} & {v['baseline_s']:.2f} & {v['best_s']:.2f} & "
+                  f"{v['reduction_pct']:.1f}\\% \\\\")
 
 
 if __name__ == "__main__":

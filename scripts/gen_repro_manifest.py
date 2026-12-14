@@ -38,7 +38,7 @@ def _first_file_containing(needle, patterns):
 def _chain_for(store):
     """The chain that PRODUCES this store — matched on the assignment, never on a comment, since
     chains also name the cell they pair against in their header comments."""
-    for script in sorted(glob.glob("scripts/campanhas/*.sh")):
+    for script in sorted(glob.glob("scripts/campaigns/*.sh")):
         if f"SUGGESTION_STORE_DIR=.cache/{store}" in open(script, errors="ignore").read():
             return script
     return None

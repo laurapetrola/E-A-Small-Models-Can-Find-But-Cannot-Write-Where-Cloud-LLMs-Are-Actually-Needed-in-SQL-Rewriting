@@ -11,7 +11,7 @@ detector (recognize + build).
 With --write-hints, the TEACHER model (qwen, the discoverer) writes + injects a natural-language
 teaching HINT (learned_rules) for each CANDIDATE — the rung-1 aid that guides a WEAKER model in
 free-form discovery (APPLY_HEURISTICS=on). This is the MANUAL trigger used during the testing phase
-(run it AFTER all unaided baselines are collected, so the hint never contaminates a Pilar-1 run);
+(run it AFTER all unaided baselines are collected, so the hint never contaminates a Pillar-1 run);
 in deployment it would be a scheduled offline batch.
 
 Usage:

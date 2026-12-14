@@ -32,7 +32,7 @@ them. So "100 runs, 20 queries" was not *20 of 21*: it was **18 from the corpus 
 C2×C3 was comparing **different query sets**.
 
 **Fixed 02/09** (`documentation/fixed_bugs.md` **#20**): `heldout_op2` removed from `DIRS`; the 11
-records moved — **not deleted** — to `.cache/_quarentena_p2_fora_corpus/`; and `cell_status.py` now
+records moved — **not deleted** — to `.cache/_quarantine_p2_off_corpus/`; and `cell_status.py` now
 distinguishes **MIXTURE** (part corpus, part outside — the dangerous case) from **OTHER CORPUS**
 (a whole cell from another set, like the fresh batch, where the "outside" queries are the point).
 

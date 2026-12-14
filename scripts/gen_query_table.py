@@ -37,7 +37,7 @@ def _canon(txt):
     s = (txt or "").lower()
     for k, v in [("decorrel", "decorrelation"), ("lateral", "JOIN LATERAL"),
                  ("materializ", "CTE/materialize"), ("pre-filter", "pre-filter CTE"),
-                 ("prefilter", "pre-filter CTE"), ("pré-filtr", "pre-filter CTE"),
+                 ("prefilter", "pre-filter CTE"),
                  ("cte", "CTE"), ("reorder", "reorder joins"), ("window", "window")]:
         if k in s:
             return v

@@ -172,9 +172,9 @@ def main():
             if not v:
                 L.append(f"| `{q}` | — did not run — | | | | | |")
                 continue
-            desf = " · ".join(ABBR.get(x["outcome"], x["outcome"][:2]) for x in v)
+            outcomes_s = " · ".join(ABBR.get(x["outcome"], x["outcome"][:2]) for x in v)
             si, wl = index_cells(idx.get(q))
-            L.append(f"| `{q}` | {desf} | {gain(v)} | {infer(v)} | {technique(v)} | {si} | {wl} |")
+            L.append(f"| `{q}` | {outcomes_s} | {gain(v)} | {infer(v)} | {technique(v)} | {si} | {wl} |")
         L.append("")
 
     L.append("## How to read\n")

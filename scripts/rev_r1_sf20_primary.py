@@ -2,8 +2,14 @@
 
 Reads only the stores (`.cache/suggestions_*`). No database, no LLM, no server.
 
-"Full SF20" criterion = the SAME as T7 (`gen_table_T1.py::t7`): `rewrite_correct` land WITHOUT
-`original_floor_ms` AND WITHOUT `float_sensitive_sf1_only`. The others depended on the SF1 instance (union).
+"Full-scale" criterion (EDBT'27 revision, 2026-12-13):
+  - TPC-DS: `rewrite_correct` land WITHOUT `original_floor_ms`, WITHOUT `float_sensitive_sf1_only` AND
+    WITHOUT `perf_scale == "SF1"` (the executor's performance fallback times BOTH sides on SF1 when
+    SF20 shows no gain; the earlier criterion let those runs pass as SF20).
+  - IMDb: ALWAYS full scale. In the JOB cells `VERIFY_DB_URI` is the SAME `DB_URI` (same complete
+    instance, larger budget), so an "SF1 fallback" there does not switch instances.
+The others depended on the SF1 instance (equivalence, timing, or both).
+Six pre-`perf_scale` runs (before 2026-08-24) lack the tag and are counted as full scale.
 
 Per cell:
   - total coverage    = queries with ≥1 land (any scale)       / queries in the cell
@@ -19,7 +25,7 @@ same base as the 487 lands of T7).
 import collections, glob, json, statistics as st, sys
 
 sys.path.insert(0, "scripts")
-from gen_table_T1 import ROTULO, FILTRO  # noqa: E402
+from gen_table_T1 import CELLS, STORE_FILTER  # noqa: E402
 
 
 def pct(v, q):
@@ -35,20 +41,28 @@ def fmt(v):
     return f"{st.median(v):.1f}% [{pct(v, .25):.1f}–{pct(v, .75):.1f}] (n={len(v)})"
 
 
+def full_scale(r, e, ds):
+    """True if the land was adjudicated AND timed on the complete instance (see module docstring)."""
+    if ds == "IMDb":
+        return True
+    return (not e.get("original_floor_ms") and not r.get("float_sensitive_sf1_only")
+            and e.get("perf_scale") != "SF1")
+
+
 def main():
     print("| cell | arm | dataset | engine | FIND | WRITE | queries | runs | total coverage | "
           "**SF20 coverage** | total lands | **SF20 lands** | total gain (all lands) | "
           "**full-SF20 gain** |")
     print("|" + "---|" * 14)
     T = collections.Counter(); gall, g20 = [], []
-    for store, (cod, arm, ds, eng, acha, escreve) in ROTULO.items():
+    for store, (cell, arm, ds, eng, finder, writer) in CELLS.items():
         q_all, q20, qs = set(), set(), set(); runs = l_all = l20 = 0; ga, gs = [], []
         for f in glob.glob(f".cache/suggestions_{store}/*.json"):
             try:
                 r = json.load(open(f))
             except Exception:
                 continue
-            fl = FILTRO.get(store)
+            fl = STORE_FILTER.get(store)
             if fl and fl not in str(r.get("model")):
                 continue
             w = r.get("writer"); w = w.get("model") if isinstance(w, dict) else w
@@ -61,7 +75,7 @@ def main():
             l_all += 1; q_all.add(h)
             if r.get("improvement_pct") is not None:
                 ga.append(r["improvement_pct"])
-            if not e.get("original_floor_ms") and not r.get("float_sensitive_sf1_only"):
+            if full_scale(r, e, ds):
                 l20 += 1; q20.add(h)
                 if e.get("improvement_pct") is not None:
                     gs.append(e["improvement_pct"])
@@ -69,11 +83,13 @@ def main():
             continue
         T["q"] += len(qs); T["runs"] += runs; T["la"] += l_all; T["l20"] += l20
         T["ca"] += len(q_all); T["c20"] += len(q20); gall += ga; g20 += gs
-        print(f"| `{cod}` | {arm} | {ds} | {eng} | {acha} | {escreve} | {len(qs)} | {runs} | "
+        print(f"| `{cell}` | {arm} | {ds} | {eng} | {finder} | {writer} | {len(qs)} | {runs} | "
               f"{len(q_all)}/{len(qs)} | **{len(q20)}/{len(qs)}** | {l_all} | **{l20}** | {fmt(ga)} | "
               f"**{fmt(gs)}** |")
     print(f"| **TOTAL** | | | | | | {T['q']} | {T['runs']} | {T['ca']}/{T['q']} | "
           f"**{T['c20']}/{T['q']}** | {T['la']} | **{T['l20']}** | {fmt(gall)} | **{fmt(g20)}** |")
+    print(f"\nlands: {T['la']} · full scale: {T['l20']} · SF1-dependent: {T['la'] - T['l20']} · "
+          f"full-scale cell-query pairs: {T['c20']}/{T['q']} · full-scale gain: {fmt(g20)}")
 
 
 if __name__ == "__main__":

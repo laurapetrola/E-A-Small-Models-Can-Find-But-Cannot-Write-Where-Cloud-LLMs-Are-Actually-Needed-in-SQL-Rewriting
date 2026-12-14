@@ -8,6 +8,8 @@ CRITERIA FIXED BEFORE SEEING THE RESULTS (written while the batch was running, 0
   - n = 3 per query in ALL arms. C1 has n=5 ⇒ truncated to the FIRST 3 real runs in chronological
     order — the SAME 63 that fed Arm B (manifest `arm_b_pairing_c1.json`).
   - coverage (k/21)    = queries with ≥1 `rewrite_correct` in their 3 runs.
+  - coverage SF20      = same, counting only full-scale lands (T7 rule, added 13/12 in the revision:
+                         SF1-dependent = floor OR float_sensitive OR perf_scale == "SF1").
   - acceptance (m/63)  = runs with `rewrite_correct`.
   - mech_f             = runs with `mechanics_failed`.
   - S=1 (equivalence)  = runs that PASSED the gate: `rewrite_correct` + `no_gain`
@@ -25,8 +27,8 @@ import os
 import statistics as st
 from collections import Counter, defaultdict
 
-RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-os.chdir(RAIZ)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(ROOT)
 
 MAN = json.load(open("documentation/experiments/revision_edbt27/arm_b_pairing_c1.json"))
 QNAME = {p["query_hash"]: p["query"] for p in MAN["pairs"]}
@@ -49,15 +51,24 @@ def load(store: str, only_files: set[str] | None = None, n: int = 3):
     return {h: v[:n] for h, v in per.items()}, sock
 
 
+def sf1_dependent(r: dict) -> bool:
+    """Full-scale (SF20) rule — same as `gen_table_T1.py` / `rev_r1_sf20_primary.py`."""
+    e = ((r.get("metrics") or {}).get("execution_time") or {}) or {}
+    return (bool(e.get("original_floor_ms")) or bool(r.get("float_sensitive_sf1_only"))
+            or e.get("perf_scale") == "SF1")
+
+
 def pct(xs, p):
     xs = sorted(xs); k = (len(xs) - 1) * p; lo, hi = int(k), min(int(k) + 1, len(xs) - 1)
     return xs[lo] + (xs[hi] - xs[lo]) * (k - lo)
 
 
-def resumo(nome: str, per: dict, sock: int) -> dict:
+def summarize(name: str, per: dict, sock: int) -> dict:
     runs = [r for v in per.values() for r in v]
     oc = Counter(r.get("outcome") for r in runs)
     landq = {QNAME.get(h, h[:8]) for h, v in per.items() if any(r.get("outcome") == "rewrite_correct" for r in v)}
+    landq_sf20 = {QNAME.get(h, h[:8]) for h, v in per.items()
+                  if any(r.get("outcome") == "rewrite_correct" and not sf1_dependent(r) for r in v)}
     med, lb = [], []
     for r in runs:
         if r.get("outcome") != "rewrite_correct":
@@ -72,11 +83,11 @@ def resumo(nome: str, per: dict, sock: int) -> dict:
     for x in m:
         tin += x.get("writer_tokens_in") or 0; tout += x.get("writer_tokens_out") or 0
         calls += x.get("writer_calls") or 0
-    return {"braço": nome, "queries": len(per), "runs": len(runs), "socket_timeouts": sock,
-            "cobertura": len(landq), "aceitação": oc["rewrite_correct"],
+    return {"arm": name, "queries": len(per), "runs": len(runs), "socket_timeouts": sock,
+            "coverage": len(landq), "coverage_sf20": len(landq_sf20), "acceptance": oc["rewrite_correct"],
             "mech_f": oc["mechanics_failed"], "s1": oc["rewrite_correct"] + oc["no_gain"],
             "sem_d": oc["equivalence_failed_semantic"] + oc["equivalence_failed_structural"],
-            "outros": {k: v for k, v in oc.items() if k not in ("rewrite_correct", "no_gain",
+            "other": {k: v for k, v in oc.items() if k not in ("rewrite_correct", "no_gain",
                        "mechanics_failed", "equivalence_failed_semantic", "equivalence_failed_structural")},
             "med": round(st.median(med), 1) if med else None,
             "iqr": (round(pct(med, .25), 1), round(pct(med, .75), 1)) if len(med) >= 2 else None,
@@ -88,20 +99,20 @@ def main() -> None:
     A_per, A_sock = load("suggestions_rev_r2_uninformed_flash")
     B_per, B_sock = load("suggestions_rev_r2_paired_c1_flash")
     C_per, C_sock = load("suggestions_p1cloud_qwen_flash", only_files=C1_FILES)
-    R = [resumo("A · generic σ (Dec)", A_per, A_sock),
-         resumo("B · σ from C1, re-run (Dec)", B_per, B_sock),
-         resumo("original C1 (Aug) · same 63", C_per, C_sock)]
+    R = [summarize("A · generic σ (Dec)", A_per, A_sock),
+         summarize("B · σ from C1, re-run (Dec)", B_per, B_sock),
+         summarize("original C1 (Aug) · same 63", C_per, C_sock)]
 
-    print("| arm | runs | coverage | acceptance | S=1 | sem_d | mech_f | speedup median [IQR] (n measured · n LB) | socket TO |")
-    print("|---|---|---|---|---|---|---|---|---|")
+    print("| arm | runs | coverage | coverage (SF20) | acceptance | S=1 | sem_d | mech_f | speedup median [IQR] (n measured · n LB) | socket TO |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
     for x in R:
         iqr = f"[{x['iqr'][0]}–{x['iqr'][1]}]" if x["iqr"] else "—"
-        print(f"| {x['braço']} | {x['runs']} | **{x['cobertura']}/21** | {x['aceitação']}/{x['runs']} | "
+        print(f"| {x['arm']} | {x['runs']} | **{x['coverage']}/21** | {x['coverage_sf20']}/21 | {x['acceptance']}/{x['runs']} | "
               f"{x['s1']}/{x['runs']} | {x['sem_d']} | {x['mech_f']} | {x['med']}% {iqr} "
               f"({x['n_med']} · {x['n_lb']}) | {x['socket_timeouts']} |")
     for x in R:
-        if x["outros"]:
-            print(f"  other outcomes in {x['braço']}: {x['outros']}")
+        if x["other"]:
+            print(f"  other outcomes in {x['arm']}: {x['other']}")
 
     A, B, C = (set(x["land_queries"]) for x in R)
     srt = lambda s: sorted(s, key=lambda q: int(q[1:]) if q[1:].isdigit() else 999)
@@ -113,41 +124,41 @@ def main() -> None:
     print(f"\n── API drift: B (Dec) × C1 (Aug), SAME σ ──  B only: {srt(B - C)} · C1 only: {srt(C - B)}")
 
     # pairing verified on DISK
-    bate = tot = 0; falhas = []
+    matched = tot = 0; failures = []
     for h, v in B_per.items():
-        pares_q = [p for p in MAN["pairs"] if p["query_hash"] == h]
-        for p, r in zip(pares_q, v):
+        pairs_q = [p for p in MAN["pairs"] if p["query_hash"] == h]
+        for p, r in zip(pairs_q, v):
             if p["sigma_null"]:
                 continue
             tot += 1
             if r.get("paired_strategy_id") == p["sigma_id"]:
-                bate += 1
+                matched += 1
             else:
-                falhas.append((p["query"], p["k"], p["sigma_id"], r.get("paired_strategy_id")))
-    print(f"\n── σ pairing manifest→trace (DISK): {bate}/{tot} match" + (f" · {falhas[:4]}" if falhas else ""))
+                failures.append((p["query"], p["k"], p["sigma_id"], r.get("paired_strategy_id")))
+    print(f"\n── σ pairing manifest→trace (DISK): {matched}/{tot} match" + (f" · {failures[:4]}" if failures else ""))
 
     # ── STRATIFICATION by the advantage of σ_final — 3 STRATA (amendment 04/12 19:08, BEFORE the results) ──
     # The previous version compared 23 × 38, and the 38 mixed 6 accepted with 32 not accepted in C1: it did not
     # isolate the advantage. The advantage only exists where σ_final SURVIVED the feedback AND was accepted (G2).
     #   G1 = accepted on attempt 1 (σ_final = σ₁, no advantage) · G2 = accepted on 2–3 (the only possible
     #   advantage) · G3 = not accepted in C1 (the 3rd failed σ) · nulls separately.
-    def estrato(p):
+    def stratum(p):
         if p["sigma_null"]:
-            return "nulo"
+            return "null"
         if p["c1_outcome"] == "rewrite_correct":
-            return "G1 aceite@1" if p["c1_strategy_attempts"] == 1 else "G2 aceite@2-3"
-        return "G3 não-aceite"
-    estr = {k: [0, 0] for k in ("G1 aceite@1", "G2 aceite@2-3", "G3 não-aceite", "nulo")}
+            return "G1 accepted@1" if p["c1_strategy_attempts"] == 1 else "G2 accepted@2-3"
+        return "G3 not accepted"
+    strata = {k: [0, 0] for k in ("G1 accepted@1", "G2 accepted@2-3", "G3 not accepted", "null")}
     for h, v in B_per.items():
         for p, r in zip([p for p in MAN["pairs"] if p["query_hash"] == h], v):
-            e = estr[estrato(p)]
+            e = strata[stratum(p)]
             e[1] += 1
             e[0] += r.get("outcome") == "rewrite_correct"
     print("── Arm B per stratum (the σ_final advantage is only possible in G2):")
-    for k, (a, n) in estr.items():
+    for k, (a, n) in strata.items():
         print(f"   {k:15s} acceptance {a}/{n}" + (f" = {100*a/n:.0f}%" if n else ""))
-    tot_land = sum(a for a, _ in estr.values()); tot = sum(n for _, n in estr.values())
-    g2_land = estr["G2 aceite@2-3"][0]
+    tot_land = sum(a for a, _ in strata.values()); tot = sum(n for _, n in strata.values())
+    g2_land = strata["G2 accepted@2-3"][0]
     if tot:
         print(f"   MAXIMUM impact of the advantage: overall acceptance {tot_land}/{tot} = {100*tot_land/tot:.0f}% · "
               f"worst case (the {g2_land} G2 lands counted as not accepted) "
@@ -157,7 +168,7 @@ def main() -> None:
     sf = Counter(r.get("scale_factor") for per in (A_per, B_per) for v in per.values() for r in v)
     print(f"── metadata: verification_mode={dict(vm)} · scale_factor={dict(sf)}")
     for x in R[:2]:
-        print(f"── tokens {x['braço']}: in {x['tok_in']:,} · out {x['tok_out']:,} · calls {x['calls']}")
+        print(f"── tokens {x['arm']}: in {x['tok_in']:,} · out {x['tok_out']:,} · calls {x['calls']}")
 
 
 MAN_Q = {p["query"] for p in MAN["pairs"]}

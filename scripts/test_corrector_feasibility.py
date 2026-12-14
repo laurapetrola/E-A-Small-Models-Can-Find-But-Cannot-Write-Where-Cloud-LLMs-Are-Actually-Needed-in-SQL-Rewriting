@@ -50,21 +50,21 @@ def _err_kind(msg: str) -> str:
     return "other"
 
 
-_EQUIV_GARANTIDA = ("decorrel", "window", "pre-filter", "prefilter", "pré-filtro", "pre filter",
-                    "reorder", "reordenar", "comma", "explicit join", "explicit inner", "inner join",
+_EQUIV_GUARANTEED = ("decorrel", "window", "pre-filter", "prefilter", "pre filter",
+                    "reorder", "comma", "explicit join", "explicit inner", "inner join",
                     "pushdown", "push filter", "push the filter", "materializ")
-_CONDICIONAL = ("in subquery", "in→", "in to", "semi-join", "semi join", "intersect", "except",
+_CONDITIONAL = ("in subquery", "in→", "in to", "semi-join", "semi join", "intersect", "except",
                 "union", "or→", "or to union", "exists", "distinct")
 
 
 def _technique_prior(suggestions) -> str:
-    """Prior used to disambiguate a b_nonequiv; CONDICIONAL takes priority (source of equivalence risk)."""
+    """Prior used to disambiguate a b_nonequiv; CONDITIONAL takes priority (source of equivalence risk)."""
     s = " ".join(suggestions or []).lower()
     if not s:
         return "unlabeled technique → reconstruct by hand"
-    if any(k in s for k in _CONDICIONAL):
+    if any(k in s for k in _CONDITIONAL):
         return "FIND-invalid LIKELY (CONDITIONAL technique — needs dedup/count; confirm by reconstruction)"
-    if any(k in s for k in _EQUIV_GARANTIDA):
+    if any(k in s for k in _EQUIV_GUARANTEED):
         return "WRITE-hard LIKELY (equivalence-GUARANTEED technique → an equivalent exists)"
     return "unclassified technique → reconstruct by hand"
 
@@ -278,7 +278,7 @@ def main() -> None:
                     k_kind = _err_kind(rerr)
                     print(f"   [iter {k}] repair failed [{k_kind}]: {rerr[:60]}")
                     errs_now = [rerr]; history.append(cand); broken_now = cand
-                    cls, detail = ("b_dialeto" if "DIALECT" in k_kind else "b_exec"), f"{k_kind} (iter {k})"; continue
+                    cls, detail = ("b_dialect" if "DIALECT" in k_kind else "b_exec"), f"{k_kind} (iter {k})"; continue
                 if rh == ref_hash:
                     repaired, s1 = cand, True; print(f"   ✓ equivalent (iter {k}, via {verified_on})"); break
                 print(f"   [iter {k}] S≠1 (different rows)")
@@ -329,7 +329,7 @@ def main() -> None:
             else:
                 tip = {"b_nonequiv": "persistent S≠1 → ADJUDICATE",
                        "b_exec": "execution error (scope/mechanics) — coder could not write a valid rewrite",
-                       "b_dialeto": "DIALECT/PG-ism → specialize coder per backend",
+                       "b_dialect": "DIALECT/PG-ism → specialize coder per backend",
                        "b_revert": "coder reverted/no-op — could not repair it"}.get(cls, "")
                 if cls == "b_nonequiv":
                     prior = _technique_prior(suggs)
@@ -343,24 +343,24 @@ def main() -> None:
 
     n = len(cases)
     land = float(os.getenv("GAIN_LAND_PCT", "5"))
-    bt = buckets['b_find'] + buckets['b_wnoneq'] + buckets['b_exec'] + buckets['b_dialeto'] + buckets['b_revert'] + buckets['b_unverif']
-    find_valido   = buckets['a']
-    find_nulo     = buckets['d'] + buckets['reg'] + buckets['reg_marg']
-    write_fix_pend = buckets['cand'] + buckets['nogain']
-    write_duro    = buckets['b_exec'] + buckets['b_dialeto'] + buckets['b_revert'] + buckets['b_wnoneq']
-    find_invalido = buckets['b_find']
-    inverif       = buckets['b_unverif']
-    answerable    = n - inverif
+    bt = buckets['b_find'] + buckets['b_wnoneq'] + buckets['b_exec'] + buckets['b_dialect'] + buckets['b_revert'] + buckets['b_unverif']
+    find_valid   = buckets['a']
+    find_null     = buckets['d'] + buckets['reg'] + buckets['reg_marg']
+    write_fix_pending = buckets['cand'] + buckets['nogain']
+    write_hard    = buckets['b_exec'] + buckets['b_dialect'] + buckets['b_revert'] + buckets['b_wnoneq']
+    find_invalid = buckets['b_find']
+    unverifiable       = buckets['b_unverif']
+    answerable    = n - unverifiable
     pct = lambda x, d: f"{100*x/d:.0f}%" if d else "—"
     verdict = [
         f"VERDICT — FIND or WRITE? ({args.model} / {args.engine}, {n} botches from {nq} queries)",
-        f"  FIND VALID (S=1 + gain > {land:.0f}% = landed) : {find_valido}/{n} ({pct(find_valido,n)})   → real FIND, bottleneck was WRITE",
-        f"  ∅  FIND NULL/BAD (S=1, |gain| ≤ {land:.0f}% or worse) : {find_nulo}/{n}   → WRITE-fixable but FIND cosmetic/noise (d/reg)",
-        f"  ⏳ WRITE-fixable, FIND PENDING (no gain) : {write_fix_pend}/{n}   → reached S=1; gain measurement MISSING to separate a from d (stage 2)",
-        f"  🔧 WRITE-hard (coder did not write a valid rewrite) : {write_duro}/{n} ({pct(write_duro,n)})   [exec {buckets['b_exec']} · revert {buckets['b_revert']} · dialect {buckets['b_dialeto']} · S≠1-equiv-guaranteed {buckets['b_wnoneq']}]",
-        f"  FIND INVALID (no equivalent) ........ : {find_invalido}/{n}   [b_nonequiv conditional, prior]",
-        f"  ·  unverifiable (orig timeout) ........... : {inverif}/{n}",
-        f"  ➜ FIND is rarely the bottleneck: only {find_invalido}/{answerable} invalid. The rest is WRITE — but {write_fix_pend} are PENDING gain measurement (stage 2) to separate a (WRITE) from d (FIND∅).",
+        f"  FIND VALID (S=1 + gain > {land:.0f}% = landed) : {find_valid}/{n} ({pct(find_valid,n)})   → real FIND, bottleneck was WRITE",
+        f"  ∅  FIND NULL/BAD (S=1, |gain| ≤ {land:.0f}% or worse) : {find_null}/{n}   → WRITE-fixable but FIND cosmetic/noise (d/reg)",
+        f"  ⏳ WRITE-fixable, FIND PENDING (no gain) : {write_fix_pending}/{n}   → reached S=1; gain measurement MISSING to separate a from d (stage 2)",
+        f"  🔧 WRITE-hard (coder did not write a valid rewrite) : {write_hard}/{n} ({pct(write_hard,n)})   [exec {buckets['b_exec']} · revert {buckets['b_revert']} · dialect {buckets['b_dialect']} · S≠1-equiv-guaranteed {buckets['b_wnoneq']}]",
+        f"  FIND INVALID (no equivalent) ........ : {find_invalid}/{n}   [b_nonequiv conditional, prior]",
+        f"  ·  unverifiable (orig timeout) ........... : {unverifiable}/{n}",
+        f"  ➜ FIND is rarely the bottleneck: only {find_invalid}/{answerable} invalid. The rest is WRITE — but {write_fix_pending} are PENDING gain measurement (stage 2) to separate a (WRITE) from d (FIND∅).",
     ]
     summary = [
         f"DETAIL ({n} distinct botches, from {nq} queries) — repair with REFLECTION (≤{max_iters} coder attempts):",
@@ -372,7 +372,7 @@ def main() -> None:
         f"        · FIND-invalid (conditional prior): {buckets['b_find']}",
         f"        · WRITE-hard: S≠1 w/ guaranteed equiv: {buckets['b_wnoneq']}",
         f"        · WRITE-hard: exec/scope error     : {buckets['b_exec']}",
-        f"        · WRITE-hard: DIALECT/PG-ism       : {buckets['b_dialeto']}",
+        f"        · WRITE-hard: DIALECT/PG-ism       : {buckets['b_dialect']}",
         f"        · WRITE-hard: revert/no-op         : {buckets['b_revert']}",
         f"        · unverifiable (orig timeout)      : {buckets['b_unverif']}",
     ]
@@ -403,7 +403,7 @@ def main() -> None:
         _lab = {"a": "b→a (landed)", "d": "∅ b→d (no-op)", "reg": "b→reg (regresses a lot)", "reg_marg": "? b→reg marginal",
                 "nogain": "⏳ S=1, gain pending", "cand": "⏳ S=1 (SF1), gain pending (full times out)",
                 "b_find": "b→b FIND-invalid (conditional)", "b_wnoneq": "🔧 b→b WRITE-hard (S≠1, guaranteed equiv)",
-                "b_exec": "🔧 b→b WRITE-hard (exec/scope error)", "b_dialeto": "🔧 b→b WRITE-hard (DIALECT/PG-ism)",
+                "b_exec": "🔧 b→b WRITE-hard (exec/scope error)", "b_dialect": "🔧 b→b WRITE-hard (DIALECT/PG-ism)",
                 "b_revert": "🔧 b→b WRITE-hard (revert/no-op)", "b_unverif": "· b→b unverifiable"}
         for qn, outcome, cls, detail in rows:
             md.append(f"| {qn} | {outcome} | {_lab.get(cls, cls)} | {detail} |")

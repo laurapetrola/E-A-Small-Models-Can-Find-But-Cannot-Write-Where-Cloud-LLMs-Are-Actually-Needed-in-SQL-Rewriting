@@ -59,14 +59,14 @@ def test_full_multiset_accepts_identical():
     assert V.full_multiset_digest(_rows(False)) == V.full_multiset_digest(_rows(False))
 
 
-@pytest.mark.parametrize("a,b,porque", [
+@pytest.mark.parametrize("a,b,reason", [
     ([(1,), (1,)], [(1,)], "duplicates count — it is a MULTIset, not a set"),
     ([(None,)], [("",)], "NULL is distinct from the empty string"),
     ([("ab",), ("c",)], [("a",), ("bc",)], "the separator prevents collisions by concatenation"),
     ([], [(1,)], "empty is distinct from non-empty"),
 ])
-def test_full_multiset_semantics(a, b, porque):
-    assert V.full_multiset_digest(a)[0] != V.full_multiset_digest(b)[0], porque
+def test_full_multiset_semantics(a, b, reason):
+    assert V.full_multiset_digest(a)[0] != V.full_multiset_digest(b)[0], reason
 
 
 def test_digest_is_streaming_not_materializing():
@@ -100,25 +100,25 @@ def test_ordered_sample_sql_full_has_no_limit():
     assert "LIMIT" not in sql.upper()
 
 
-@pytest.mark.parametrize("valor,esperado", [
-    (None, True), ("", True), ("on", True), ("1", True), ("lixo", True),   # a typo does NOT turn it off
+@pytest.mark.parametrize("value,expected", [
+    (None, True), ("", True), ("on", True), ("1", True), ("garbage", True),   # a typo does NOT turn it off
     ("off", False), ("false", False), ("0", False), ("no", False), ("OFF", False),
 ])
-def test_flag_default_on_and_explicit_off(monkeypatch, valor, esperado):
+def test_flag_default_on_and_explicit_off(monkeypatch, value, expected):
     """The weak mode has to be REQUESTED. Absence or typo ⇒ `full_multiset`."""
-    if valor is None:
+    if value is None:
         monkeypatch.delenv("FULL_RESULT_CHECK", raising=False)
     else:
-        monkeypatch.setenv("FULL_RESULT_CHECK", valor)
-    assert V.full_result_check_enabled() is esperado
-    assert V.verification_mode() == (V.MODE_FULL if esperado else V.MODE_PREFIX)
+        monkeypatch.setenv("FULL_RESULT_CHECK", value)
+    assert V.full_result_check_enabled() is expected
+    assert V.verification_mode() == (V.MODE_FULL if expected else V.MODE_PREFIX)
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════
 # 3. Trace metadata (R2-D2, R2-R2(c))
 # ═════════════════════════════════════════════════════════════════════════════════════════
 
-@pytest.mark.parametrize("sql,classe", [
+@pytest.mark.parametrize("sql,expected_class", [
     ("SELECT a FROM t ORDER BY a LIMIT 100", "lim_ord"),
     ("SELECT a FROM (SELECT a FROM t) x LIMIT 100", "lim_noord"),   # non-deterministic
     ("SELECT MIN(a) FROM t", "nolimit"),
@@ -129,8 +129,8 @@ def test_flag_default_on_and_explicit_off(monkeypatch, valor, esperado):
     ("SELECT MIN(a) AS x, MAX(b) FROM t LIMIT 100", "lim_scalar"),
     ("SELECT a, COUNT(*) FROM t GROUP BY a LIMIT 100", "lim_noord"),   # GROUP BY ⇒ several rows
 ])
-def test_classify_own_limit(sql, classe):
-    assert V.classify_own_limit(sql) == classe
+def test_classify_own_limit(sql, expected_class):
+    assert V.classify_own_limit(sql) == expected_class
 
 
 def test_paired_strategy_id_stable_and_whitespace_only():
@@ -208,20 +208,20 @@ def test_row101_end_to_end_on_real_db(engine):
         pytest.skip(f"{engine} unreachable: {str(e).splitlines()[0][:90]}")
 
     b = _backend(engine)
-    igual, diverge = _query(False), _query(True)
+    equal, diverge = _query(False), _query(True)
 
     # ── v1 (`prefix_100`): BLIND to row 101 — reproduces the weakness the reviewer points out
-    p_ok, e1 = b.sample_hash(igual, uri=uri, full_result_check=False)
+    p_ok, e1 = b.sample_hash(equal, uri=uri, full_result_check=False)
     p_dv, e2 = b.sample_hash(diverge, uri=uri, full_result_check=False)
     assert not e1 and not e2, (e1, e2)
     assert p_ok == p_dv, "v1 should be blind to row 101 (that is what the reviewer points out)"
 
     # ── new (`full_multiset`): SEES row 101 ⇒ S=0
-    f_ok, e3 = b.sample_hash(igual, uri=uri, full_result_check=True)
+    f_ok, e3 = b.sample_hash(equal, uri=uri, full_result_check=True)
     f_dv, e4 = b.sample_hash(diverge, uri=uri, full_result_check=True)
     assert not e3 and not e4, (e3, e4)
     assert f_ok != f_dv, "the complete gate MUST reject divergence at row 101"
 
     # ── and no false S≠1: the same query twice gives the same complete digest
-    f_ok2, _ = b.sample_hash(igual, uri=uri, full_result_check=True)
+    f_ok2, _ = b.sample_hash(equal, uri=uri, full_result_check=True)
     assert f_ok == f_ok2

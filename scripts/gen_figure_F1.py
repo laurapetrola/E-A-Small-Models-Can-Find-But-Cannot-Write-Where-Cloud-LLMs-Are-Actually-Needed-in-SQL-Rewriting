@@ -25,7 +25,7 @@ X_SPAN = (X_FIND + X_WRITE) / 2
 BW_SPAN = (X_WRITE + BW / 2) - (X_FIND - BW / 2)
 BH, X_LAB = 0.36, 1.22
 
-LINHAS = [
+ROWS = [
     ("Raw",         2.00, None,                 ("one local model does both",  LOCAL)),
     ("Aided-Local", 1.58, (("local", LOCAL), ("local", LOCAL)),  None),
     ("Aided-Cloud", 1.16, (("local", LOCAL), ("cloud", CLOUD)),  None),
@@ -37,7 +37,7 @@ fig, ax = plt.subplots(figsize=(3.32, 2.62))
 ax.set_xlim(-0.04, 3.10); ax.set_ylim(-0.10, 2.52); ax.axis("off")
 
 
-def caixa(x, y, w, t, fc, fs=7.0):
+def box(x, y, w, t, fc, fs=7.0):
     ax.add_patch(FancyBboxPatch((x - w / 2, y - BH / 2), w, BH,
                  boxstyle="round,pad=0.010,rounding_size=0.04",
                  facecolor=fc, edgecolor="black", lw=1.0, zorder=2))
@@ -49,13 +49,13 @@ for x, t in ((X_FIND, "FIND"), (X_WRITE, "WRITE")):
 ax.text(X_LAB, 2.38, "arm", ha="right", va="center", fontsize=7.2,
         weight="bold", style="italic", color="0.35")
 
-for nome, y, par, span in LINHAS:
-    ax.text(X_LAB, y, nome, ha="right", va="center", fontsize=7.5, weight="bold")
+for label, y, pair, span in ROWS:
+    ax.text(X_LAB, y, label, ha="right", va="center", fontsize=7.5, weight="bold")
     if span:
-        caixa(X_SPAN, y, BW_SPAN, span[0], span[1], fs=6.6)
+        box(X_SPAN, y, BW_SPAN, span[0], span[1], fs=6.6)
     else:
-        caixa(X_FIND,  y, BW, par[0][0], par[0][1])
-        caixa(X_WRITE, y, BW, par[1][0], par[1][1])
+        box(X_FIND,  y, BW, pair[0][0], pair[0][1])
+        box(X_WRITE, y, BW, pair[1][0], pair[1][1])
 
 for x, fc, t in ((X_LAB - 0.52, LOCAL, "local ($\\leq$8B, no marginal cost)"),
                  (X_LAB + 0.92, CLOUD, "cloud (paid API)")):

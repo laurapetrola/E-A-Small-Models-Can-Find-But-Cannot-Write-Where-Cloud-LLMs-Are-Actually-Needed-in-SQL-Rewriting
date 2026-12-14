@@ -107,7 +107,7 @@ def _index_validation(store):
     """Can this cell validate an index by execution at all? A capability check, not a per-record draw:
     passes if ANY recommendation in the store achieved 'executed' validation, since a single successful
     measurement already demonstrates the capability (a record that is merely 'estimated' does not)."""
-    vistos = set()
+    seen = set()
     for p in glob.glob(f".cache/index_{store.replace('suggestions_', '')}/*.json"):
         try:
             r = json.load(open(p))
@@ -115,10 +115,10 @@ def _index_validation(store):
             continue
         for rec in (r.get("recommendations") or []):
             if "validation" in rec:
-                vistos.add(rec["validation"])
-    if not vistos:
+                seen.add(rec["validation"])
+    if not seen:
         return "absent"
-    return "executed" if "executed" in vistos else sorted(vistos)[0]
+    return "executed" if "executed" in seen else sorted(seen)[0]
 
 
 if __name__ == "__main__":

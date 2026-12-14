@@ -53,13 +53,13 @@ if not common:
     print("  no query with BOTH arms — the probe has not finished yet")
     raise SystemExit(0)
 
-iguais = 0
+identical = 0
 print(f"  {'query':<7} {'normal':>7} {'reverse':>8} {'only normal':>11} {'only reverse':>12}  verdict")
 for h in common:
     A, B = a[h], b[h]
     only_a, only_b = A - B, B - A
     same = not only_a and not only_b
-    iguais += same
+    identical += same
     v = "identical" if same else "DIVERGE"
     print(f"  {names.get(h, h[:7]):<7} {len(A):>7} {len(B):>8} {len(only_a):>11} {len(only_b):>12}  {v}")
     if not same:
@@ -68,9 +68,9 @@ for h in common:
         for t, c in sorted(only_b):
             print(f"          only in REVERSE order: {t}.{c}")
 
-print(f"\n  {iguais}/{len(common)} queries with IDENTICAL recommendation under both orders")
-if iguais == len(common):
+print(f"\n  {identical}/{len(common)} queries with IDENTICAL recommendation under both orders")
+if identical == len(common):
     print("  ⇒ VERDICT: no detectable positional bias. The LLM4IA threat is DISCHARGED, with measurement.")
 else:
-    print(f"  ⇒ VERDICT: positional bias in {len(common)-iguais} of {len(common)}. "
+    print(f"  ⇒ VERDICT: positional bias in {len(common)-identical} of {len(common)}. "
           "State it in §5.4 WITH this magnitude — and consider expanding to the 21 queries.")

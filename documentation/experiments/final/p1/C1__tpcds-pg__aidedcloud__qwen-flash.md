@@ -42,7 +42,7 @@ oldest at **27.7 hours**. They competed for CPU and I/O, and **execution time IS
 | measured gain | 23% | 60% |
 
 Ten times more timeout. The data wasn't measuring capacity, it was measuring contention for the machine.
-**Prevention installed:** `scripts/campanhas/kill_orphans.sh` runs before every cell across 8 chains,
+**Prevention installed:** `scripts/campaigns/kill_orphans.sh` runs before every cell across 8 chains,
 and `stop_all.sh` is the only correct way to interrupt the campaign.
 
 ## The index HERE is MEASURED, not estimated

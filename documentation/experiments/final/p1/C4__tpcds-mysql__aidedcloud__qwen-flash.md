@@ -82,7 +82,7 @@ measurable result within budget."* This is a legitimate statement and comes for 
 - **Infrastructure contamination to state:** on 06/09 the `tpcds-mysql` container **crashed at
   06:31** (InnoDB, buffer pool) and stayed down for 6 h. During that period **10 runs failed with
   HTTP 500 in 0 s** — these are infrastructure failures, **not** evidence about the model, and were
-  re-run afterward. `_banco_ok` guard added to the chain (checks `mysqladmin ping` before spending).
+  re-run afterward. `_db_ok` guard added to the chain (checks `mysqladmin ping` before spending).
 - **Cross-engine physical design:** MySQL and PostgreSQL do **not** have the same index set —
   InnoDB indexes FKs automatically, PostgreSQL does not. This is a NATIVE difference between the
   engines, not our choice, and it is already stated in the methodology. Do not re-litigate.

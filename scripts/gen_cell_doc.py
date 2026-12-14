@@ -122,14 +122,14 @@ def index_cells(recs):
     execution — a planner-only estimate is never silently substituted for a measured one."""
     if not recs:
         return "—", "—"
-    medidos = [r for r in recs if r.get("measured_read_benefit_pct") is not None]
-    if not medidos:
+    measured = [r for r in recs if r.get("measured_read_benefit_pct") is not None]
+    if not measured:
         n = len(recs)
         return (f"{n} recommendation(s), **none measured** — planner estimate only", "—")
-    best = max(medidos, key=lambda r: r["measured_read_benefit_pct"])
+    best = max(measured, key=lambda r: r["measured_read_benefit_pct"])
     single = f"{best.get('table')}.{best.get('column')} {best['measured_read_benefit_pct']:.1f}% (measured)"
-    if len(medidos) < len(recs):
-        single += f" · {len(recs)-len(medidos)} of {len(recs)} without measurement (omitted)"
+    if len(measured) < len(recs):
+        single += f" · {len(recs)-len(measured)} of {len(recs)} without measurement (omitted)"
     aggs = [r.get("workload_aggregate_benefit_pct") for r in recs
             if r.get("workload_aggregate_benefit_pct") is not None]
     regr = [r.get("workload_queries_regressed") or 0 for r in recs]
@@ -259,19 +259,19 @@ def main():
         _hdr += (f"\n\n> **PANEL READING: only the first {a.first_n} runs per query.** "
                  f"Do not compare the reach here with that of a cell read in full — more runs "
                  f"gives more chance of landing ≥1, and the bias is mechanical.")
-    _vazias = sorted(names.get(q, q) for q, v in per.items() if not any(_is_real(x) for x in v))
-    _curtas = sorted(names.get(q, q) for q, v in per.items()
+    _empty = sorted(names.get(q, q) for q, v in per.items() if not any(_is_real(x) for x in v))
+    _short = sorted(names.get(q, q) for q, v in per.items()
                      if 0 < sum(1 for x in v if _is_real(x)) < (a.first_n or 3))
     if _excl:
         _hdr += ("\n\n> **Regime filter `--model-contains " + str(a.model_contains)
                  + "`** — excluded from this doc: "
                  + ", ".join(f"`{k}` ({v} runs)" for k, v in sorted(_excl.items()))
                  + ". They are in the SAME store and are **a different cell**; reading without filtering mixes regimes.")
-    if _vazias:
-        _hdr += (f"\n\n> **{len(_vazias)} QUERY(IES) WITH NO REAL RUN AT ALL: {', '.join(_vazias)}** — only "
+    if _empty:
+        _hdr += (f"\n\n> **{len(_empty)} QUERY(IES) WITH NO REAL RUN AT ALL: {', '.join(_empty)}** — only "
                  f"timeout. **The cell is NOT closed**, no matter what the query count suggests.")
-    if _curtas:
-        _hdr += (f"\n\n> **Below target:** {', '.join(_curtas)}.")
+    if _short:
+        _hdr += (f"\n\n> **Below target:** {', '.join(_short)}.")
     out += [_hdr, ""]
 
     ABBR = {"rewrite_correct": "L", "no_gain": "ng", "mechanics_failed": "mf", "timeout": "to",
@@ -300,9 +300,9 @@ def main():
             gain = "**yes** (no number)"
         else:
             gain = "no"
-        desf = " · ".join(ABBR.get(x["outcome"], x["outcome"][:3]) for x in v)
+        outcomes_s = " · ".join(ABBR.get(x["outcome"], x["outcome"][:3]) for x in v)
         single, wl = index_cells(idx.get(q))
-        out.append(f"| `{q}` | {desf} | {before_after(v, lands)} | {gain} | {infer_ms(v)} "
+        out.append(f"| `{q}` | {outcomes_s} | {before_after(v, lands)} | {gain} | {infer_ms(v)} "
                    f"| {technique(v)} | {single} | {wl} |")
     out += ["",
             "**Legend** — outcome: `L` land · `ng` no gain · `mf` mechanical failure · `to` timeout · "
@@ -342,21 +342,21 @@ def main():
     txt = "\n".join(out)
     if a.out:
         MARK = "<!-- GENERATED BELOW — do not edit; regenerate with scripts/gen_cell_doc.py -->"
-        prefixo = ""
+        prefix = ""
         if os.path.exists(a.out):
-            antigo = open(a.out).read()
-            if MARK in antigo:
-                prefixo = antigo.split(MARK)[0]
-        conteudo = prefixo + MARK + "\n\n" + txt
-        open(a.out, "w").write(conteudo)
+            old_doc = open(a.out).read()
+            if MARK in old_doc:
+                prefix = old_doc.split(MARK)[0]
+        content = prefix + MARK + "\n\n" + txt
+        open(a.out, "w").write(content)
 
-        _h1 = [l for l in conteudo.split("\n") if l.startswith("# ") and not l.startswith("# Cell")]
+        _h1 = [l for l in content.split("\n") if l.startswith("# ") and not l.startswith("# Cell")]
         _probs = []
         if len(_h1) > 1:
             _probs.append(f"DUPLICATE TITLE ({len(_h1)}x) — narrative concatenated more than once")
-        if conteudo.count(MARK) != 1:
-            _probs.append(f"GENERATED marker appears {conteudo.count(MARK)}x (expected 1)")
-        if not any(l.startswith("| `") for l in conteudo.split("\n")):
+        if content.count(MARK) != 1:
+            _probs.append(f"GENERATED marker appears {content.count(MARK)}x (expected 1)")
+        if not any(l.startswith("| `") for l in content.split("\n")):
             _probs.append("NO per-query TABLE — the generated body didn't make it into the file")
         if _probs:
             print(f"INCONSISTENT DOC — {a.out}")
@@ -366,7 +366,7 @@ def main():
             print("      and NEVER concatenate the narrative by hand — the script already preserves it.")
             sys.exit(3)
 
-        print(f"wrote {a.out}" + (" (narrative preserved)" if prefixo.strip() else ""))
+        print(f"wrote {a.out}" + (" (narrative preserved)" if prefix.strip() else ""))
     else:
         print(txt)
 

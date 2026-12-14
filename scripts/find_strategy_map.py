@@ -20,7 +20,7 @@ CANON = [
     ("materialize/CTE",    ("materializ", "cte", "precompute", "precomput", "consolidat", "derived table", "common table")),
     ("reorder joins",     ("reorder join", "join order", "join reorder", "optimize join")),
     ("early filter/pushdown",("filter early", "pushdown", "push down", "push the date", "push filter", "pre-filter", "prefilter", "limit early", "filter condition", "move filter", "filter pushdown", "reduce data")),
-    ("index/DDL",          ("index", "índice", "b-tree", "btree")),
+    ("index/DDL",          ("index", "b-tree", "btree")),
     ("aggregation/group by",  ("hash aggregat", "group by", "rollup", "grouping set", "aggregat")),
     ("set-op (union/intersect)", ("union", "intersect", "except")),
     ("window",              ("window",)),
@@ -74,10 +74,10 @@ def main():
         for q in sorted(set(a) | set(b), key=lambda x: (x is None, x)):
             if q is None: continue
             sa, sb = a.get(q, set()), b.get(q, set())
-            comum = sorted(sa & sb); so_a = sorted(sa - sb); so_b = sorted(sb - sa)
-            print(f"{q}: common={comum or '—'}")
-            if so_a: print(f"     only {args.label1}: {so_a}")
-            if so_b: print(f"     only {args.label2}: {so_b}")
+            common = sorted(sa & sb); only_a = sorted(sa - sb); only_b = sorted(sb - sa)
+            print(f"{q}: common={common or '—'}")
+            if only_a: print(f"     only {args.label1}: {only_a}")
+            if only_b: print(f"     only {args.label2}: {only_b}")
         return
 
     freq = Counter()

@@ -140,7 +140,7 @@ def _wait_server_idle(max_wait_s: int = 4 * 3600, poll_s: int = 15) -> None:
     run in that window makes two pipelines compete for GPU and database, contaminating latencies.
     An older server without the endpoint: warn and continue (previous behaviour)."""
     url = URL.rsplit("/", 1)[0] + "/inflight"
-    t0, avisou = time.monotonic(), False
+    t0, warned = time.monotonic(), False
     while True:
         try:
             with urllib.request.urlopen(url, timeout=10) as r:
@@ -149,12 +149,12 @@ def _wait_server_idle(max_wait_s: int = 4 * 3600, poll_s: int = 15) -> None:
             print(f"  /pipeline/inflight unavailable ({str(e)[:60]}) - not waiting for idle")
             return
         if n == 0:
-            if avisou:
+            if warned:
                 print(f"  server idle after waiting {time.monotonic() - t0:.0f}s - continuing")
             return
-        if not avisou:
+        if not warned:
             print(f"  server has {n} request(s) in flight (abandoned run?) - waiting before launching")
-            avisou = True
+            warned = True
         if time.monotonic() - t0 > max_wait_s:
             sys.exit(f"server busy for more than {max_wait_s}s - aborting instead of measuring concurrently")
         time.sleep(poll_s)

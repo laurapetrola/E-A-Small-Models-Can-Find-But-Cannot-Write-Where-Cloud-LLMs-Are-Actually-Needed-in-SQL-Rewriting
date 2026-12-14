@@ -18,10 +18,11 @@ import os
 import sys
 from collections import Counter
 
-sys.path.insert(0, "/home/laurapetrola/projects/Athena-2.0")
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)
 from dotenv import load_dotenv
 
-load_dotenv("/home/laurapetrola/projects/Athena-2.0/.env")
+load_dotenv(os.path.join(_ROOT, ".env"))
 
 
 def main():
@@ -49,14 +50,14 @@ def main():
 
     if a.emit_ruleset:
         import json as _json
-        regras = [{"name": (r.get("name") or f"discovered_{i}"), "rule": r.get("hint")}
+        rules = [{"name": (r.get("name") or f"discovered_{i}"), "rule": r.get("hint")}
                   for i, r in enumerate(report)
                   if r.get("status") in ("would_inject", "injected") and r.get("hint")]
         os.makedirs(os.path.dirname(a.emit_ruleset) or ".", exist_ok=True)
         with open(a.emit_ruleset, "w") as fh:
-            _json.dump(regras, fh, indent=2, ensure_ascii=False)
-        print(f"\n  ruleset with {len(regras)} rules -> {a.emit_ruleset}")
-        for r in regras:
+            _json.dump(rules, fh, indent=2, ensure_ascii=False)
+        print(f"\n  ruleset with {len(rules)} rules -> {a.emit_ruleset}")
+        for r in rules:
             print(f"    · {r['name']}: {str(r['rule'])[:76]}")
 
     after = load_rules()

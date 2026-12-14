@@ -127,7 +127,7 @@ TECHNIQUES = [
                          r"filter\s*\(where|case when",                                          _consolidated),
     ("lateral",          r"\blateral\b",                                                         _added_lateral),
     ("semi_join",        r"semi-?join|exists instead|\bin\b subquery to|convert .*\bin\b",       _semi_joined),
-    ("early_filter_cte", r"pre-?filter|pré-filtr|filter early|push .*filter|early filter|"
+    ("early_filter_cte", r"pre-?filter|filter early|push .*filter|early filter|"
                          r"reduce .*before .*join|materializ|\bcte\b|common table expression",    _added_cte),
 ]
 

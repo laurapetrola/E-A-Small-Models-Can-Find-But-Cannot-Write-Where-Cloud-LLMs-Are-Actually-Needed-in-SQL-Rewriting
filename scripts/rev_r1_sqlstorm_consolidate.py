@@ -9,7 +9,7 @@ Rules (pre-defined in `step3_sqlstorm_generalization.md` §4):
   - coverage = queries with ≥1 `rewrite_correct` / 40; acceptance = `rewrite_correct` / runs.
   - gain = median [IQR] of `metrics.execution_time.improvement_pct` (measured); lower bound reported separately.
   - full SF20 = same criterion as T7 (no `original_floor_ms`, no `float_sensitive_sf1_only`).
-  - >100 rows = `linhas` measured by the filter at SF20 (manifest `selecao.queries`).
+  - >100 rows = `rows` measured by the filter at SF20 (manifest `selection.queries`).
 """
 import collections, glob, json, statistics as st
 
@@ -36,12 +36,12 @@ def fmt(v):
 
 
 def main():
-    sel = json.load(open(MAN))["selecao"]["queries"]
+    sel = json.load(open(MAN))["selection"]["queries"]
     meta = {}
     for q in sel:
         sid = "ss_" + q["query"].replace(".sql", "")
         sql = json.load(open(f"queries/sqlstorm/TPCDS/{sid}.json"))["sql"]
-        meta[norm(sql)] = (sid, q["linhas"], q["mais_de_100_linhas"])
+        meta[norm(sql)] = (sid, q["rows"], q["more_than_100_rows"])
     big = {v[0] for v in meta.values() if v[2]}
     print(f"queries: {len(meta)} · with >100 rows at SF20: {len(big)}\n")
 

@@ -48,7 +48,7 @@ def _rewrite_is_marginal(state: PipelineState) -> bool:
 
 def _suggestions_mention_index(state: PipelineState) -> bool:
     """True when at least one LLM suggestion mentions an index — used to trigger index_advisor."""
-    keywords = ("index", "índice")
+    keywords = ("index",)
     return any(
         any(kw in s.lower() for kw in keywords)
         for s in state.get("suggestions", [])
@@ -61,7 +61,7 @@ def _suggestions_only_index(state: PipelineState) -> bool:
     suggestions = state.get("suggestions", [])
     if not suggestions:
         return False
-    keywords = ("index", "índice")
+    keywords = ("index",)
     return all(
         any(kw in s.lower() for kw in keywords)
         for s in suggestions
@@ -78,7 +78,7 @@ def _route_after_executor(state: PipelineState) -> str:
     # LOCAL model" claim. Its job — helping the model produce VALID SQL for the technique IT chose — is now
     # done by GENERIC, mechanical REFLECTION hints (executor → backend.mechanical_write_hint: clause order,
     # double WHERE, per-group avg). The reasoning model self-corrects from an actionable diagnostic; the
-    # FIND stays unaided (the hint names no technique, no benchmark identifier — see metodologia §0). What
+    # FIND stays unaided (the hint names no technique, no benchmark identifier — see the methodology notes, §0). What
     # reflection can't fix, the deterministic DETECTOR handles in production. No second model, fully local.
 
     # ===== 2-AGENT mode (TWO_AGENT_MODE): architect DECIDES → writer WRITES; feedback cascade =====

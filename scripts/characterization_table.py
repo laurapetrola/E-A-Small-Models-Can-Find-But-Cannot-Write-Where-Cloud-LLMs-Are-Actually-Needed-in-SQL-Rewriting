@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""THE characterization table (the paper's core artifact — see novas_direcoes_paper.md §3).
+"""THE characterization table (the paper's core artifact — see the paper-direction notes, §3).
 
 Reads the discovery store (.cache/suggestions/*.json) and emits, per (model × engine × condition),
 the FIND/WRITE breakdown:

@@ -80,7 +80,7 @@ as a planner artifact. But the `qwen` MySQL ladder **already exists almost compl
 | rung | cell | n | reach |
 |---|---|---|---|
 | **raw** (1 agent) | [`tpcds_mysql`](../p2/RAW__tpcds-mysql__raw__qwen__planON.md) | 6 | **8/21** |
-| **aided-cloud** | [`tpcds_mysql_aided_cloud`](../p2/X-AC__tpcds-mysql__aidedcloud__qwen-CHAT-MORTO.md) | 3 | **7/20** |
+| **aided-cloud** | [`tpcds_mysql_aided_cloud`](../p2/X-AC__tpcds-mysql__aidedcloud__qwen-CHAT-DEAD.md) | 3 | **7/20** |
 | aided-local | **in the queue** (local, free) | 3 | — |
 
 **The signal it brings is the INVERSE of PostgreSQL:** in MySQL **raw reaches 8** and aided-cloud
@@ -164,7 +164,7 @@ pair), but **never** across families.
 
 > **What changed and why.** The previous order put the rung that's **missing** in 10th position, behind
 > 189 runs of writer selection. The user pointed out (*"I don't think we prioritized this well"*) and was right.
-> Canonical source: [`scripts/campanhas/queue_p1_peak.sh`](../../../scripts/campanhas/queue_p1_peak.sh)
+> Canonical source: [`scripts/campaigns/queue_p1_peak.sh`](../../../scripts/campaigns/queue_p1_peak.sh)
 > (local, peak windows) and `queue_c1c2.sh` + `queue_p1_cloud_rest.sh` (cloud, off-peak).
 > **Never simultaneous** — the exclusion guard kills one cell before bringing up the other.
 

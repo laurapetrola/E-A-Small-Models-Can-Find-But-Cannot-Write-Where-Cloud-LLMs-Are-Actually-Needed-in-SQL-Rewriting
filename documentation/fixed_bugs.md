@@ -37,9 +37,9 @@
 
 | 19 | **L8 · `raw · ds-llama · TPC-DS/PG`** — **PARTIAL CELL REPORTED AS COMPLETE** (ORCHESTRATION bug, not a run-judgment bug) | At 01:00 on 02/09 the peak window closed and the supervisor killed `run_matrix` to hand the machine over to the cloud. `p1_local.sh` nonetheless logged `DONE (exit 0)`, the queue wrote the `.DONE` and moved on to W1 — with the cell at **6 of 21 queries** (18 runs, reach 0). **Two independent causes:** (a) `log "... DONE (exit $?)"` read the `$?` from a previous `grep`, never from `run_matrix` — the exit code was never propagated on the local side; (b) `run_matrix`'s `stdout` was buffered because it went to a file, so killing the process took the buffer with it: **4h24 of execution left a 16-line log**, with no per-run line and no `== done:`. The only existing guard looked for `"== done: 0 ok, N failed"` — since there was no `== done:` line at all, it passed silently. **Fix:** `_RC=$?` captured immediately + a new guard "**no `== done:` in the log means run_matrix did NOT finish**" (exit 4) in `p1_local.sh` and `p1_cloud.sh`, and `PY` now runs `python -u`. L8's `.DONE` was deleted; `--resume` picks up the 15 remaining queries. |
 
-| 20 | **C3 · `monolithic · flash · TPC-DS/PG`** — **CONTAMINATED CORPUS: the cell measured a different set of queries from its pair** | `control_monolithic.sh` scanned `queries/heldout_op2/` — the "fresh" set from the P2 era — because **q28** was on that phase's query list. P1's corpus is 21 queries and q28 is not one of them. Result: C3's store accumulated **q28 (5 runs) and q88 (5 runs)**, and what looked like "20 of 21 queries" was actually **18 from the corpus + 2 strays**. C2×C3 — the DECOMPOSITION number — was being computed between **different query sets**. The two intruders landed, so they inflated the cell: removing them, C3's reach drops from **16 to 14** and the consistent count from **11 to 9**. **Fix:** `DIRS` without `heldout_op2` (verified beforehand: none of the 21 live only there); the 11 records moved to `.cache/_quarentena_p2_fora_corpus/` (**moved, not deleted** — they are valid measurements, just from another corpus); and `cell_status.py` now distinguishes **MIXTURE** (part of the corpus + part from outside — the dangerous case) from **OTHER CORPUS** (a whole cell from a different set, like the fresh batch — it's not residue, do not move). |
+| 20 | **C3 · `monolithic · flash · TPC-DS/PG`** — **CONTAMINATED CORPUS: the cell measured a different set of queries from its pair** | `control_monolithic.sh` scanned `queries/heldout_op2/` — the "fresh" set from the P2 era — because **q28** was on that phase's query list. P1's corpus is 21 queries and q28 is not one of them. Result: C3's store accumulated **q28 (5 runs) and q88 (5 runs)**, and what looked like "20 of 21 queries" was actually **18 from the corpus + 2 strays**. C2×C3 — the DECOMPOSITION number — was being computed between **different query sets**. The two intruders landed, so they inflated the cell: removing them, C3's reach drops from **16 to 14** and the consistent count from **11 to 9**. **Fix:** `DIRS` without `heldout_op2` (verified beforehand: none of the 21 live only there); the 11 records moved to `.cache/_quarantine_p2_off_corpus/` (**moved, not deleted** — they are valid measurements, just from another corpus); and `cell_status.py` now distinguishes **MIXTURE** (part of the corpus + part from outside — the dangerous case) from **OTHER CORPUS** (a whole cell from a different set, like the fresh batch — it's not residue, do not move). |
 
-| 21 | **SL1 and `p1_llama_raw`** — **MIXED CONFIG WITHIN THE CELL** (the 3rd form of the accounting family) | Each cell should measure ONE configuration, and two didn't. **SL1** (`qwen aided-local WITH schema`, 115 records) had **1 run without `+schemalink`** — the cell's first one, from 29/08, before `SL=on` took effect. **`p1_llama_raw`** (64 records) had **1 run without `noplan`**, i.e., with the execution plan ON in a cell whose regime is plan-OFF. **In both cases the count did not give it away:** "102 runs, 21 queries" and "64 runs, 21 queries" looked healthy. And the damage is targeted at the very point the cell exists for — the run without schema was precisely in the cell that exists to measure the schema effect. **Fix:** `cell_status.py` now reports the distinct `(model, writer)` combinations and flags the MINORITY ones; the 2 records went to `.cache/_quarentena_regime_misto/` (moved, not deleted). No reach changed — both were `mechanics_failed` — but the cells now measure one thing only. |
+| 21 | **SL1 and `p1_llama_raw`** — **MIXED CONFIG WITHIN THE CELL** (the 3rd form of the accounting family) | Each cell should measure ONE configuration, and two didn't. **SL1** (`qwen aided-local WITH schema`, 115 records) had **1 run without `+schemalink`** — the cell's first one, from 29/08, before `SL=on` took effect. **`p1_llama_raw`** (64 records) had **1 run without `noplan`**, i.e., with the execution plan ON in a cell whose regime is plan-OFF. **In both cases the count did not give it away:** "102 runs, 21 queries" and "64 runs, 21 queries" looked healthy. And the damage is targeted at the very point the cell exists for — the run without schema was precisely in the cell that exists to measure the schema effect. **Fix:** `cell_status.py` now reports the distinct `(model, writer)` combinations and flags the MINORITY ones; the 2 records went to `.cache/_quarantine_mixed_regime/` (moved, not deleted). No reach changed — both were `mechanics_failed` — but the cells now measure one thing only. |
 
 ## Common pattern (what to learn)
 - The bugs come from **Phase A proxies** (parser/AST guard), not from the equivalence gate.
@@ -106,13 +106,13 @@ comparable with C1 without truncation.
 ### Fix
 
 **`peak_local.sh`: yielding the window now means KILLING, not freezing** — in both directions. On
-return, `perna()` relaunches the leg, `p1_local.sh` **rewrites the `.env`**, and the matrix guard runs
+return, `leg()` relaunches the leg, `p1_local.sh` **rewrites the `.env`**, and the matrix guard runs
 again: ownership is re-established on every resumption.
 
 **Why freezing existed, and why the reason died.** The original comment said *"freeze,
 never kill — killing makes the leg exit != 0 and the chain treats it as complete"* (bug #19, the L8 at 6 of 21).
 That stopped holding in two steps: (a) `p1_local.sh`/`p1_cloud.sh` gained the `== done:` guard
-(exits 4 if `run_matrix` didn't reach the end); (b) the queues' `perna()` treats `rc=4/143` as an
+(exits 4 if `run_matrix` didn't reach the end); (b) the queues' `leg()` treats `rc=4/143` as an
 **interruption**, relaunching **without consuming an attempt**. Killing became safe — and
 `offpeak.sh` had already been doing this on the cloud side all along. The asymmetry between the two
 supervisors was the bug.
@@ -219,9 +219,9 @@ to manifest.**
 
 ### Fix
 
-`scripts/campanhas/peak_local.sh`, idle branch: now redirects like the peak branch
+`scripts/campaigns/peak_local.sh`, idle branch: now redirects like the peak branch
 (`setsid "$@" >>"$LOG.cmd" 2>&1 &`) **and** handles completion the same way — if the child exited, the
-supervisor exits with the **same code**, and the chain's `perna()` decides (0 = leg fulfilled, continue;
+supervisor exits with the **same code**, and the chain's `leg()` decides (0 = leg fulfilled, continue;
 ≠ 0 = attempt or interruption).
 
 **Verified in practice:** relaunched at 14:57, the chain recognized L4 as complete at 14:59 and
@@ -251,7 +251,7 @@ store, **TPC-DS**. The **INDEX** store, meanwhile, was correct (`index_..._imdb_
 
 ### Root cause
 
-In `scripts/campanhas/p1_local.sh`, the order was:
+In `scripts/campaigns/p1_local.sh`, the order was:
 
 | line | what |
 |---|---|
@@ -295,7 +295,7 @@ the URIs, the containers, and the query directories.
 ### Containment
 
 1. Chain stopped as soon as the live matrix was checked.
-2. **20 records moved** to `.cache/_quarentena_imdb_no_store_tpcds/` — **MOVED, NEVER
+2. **20 records moved** to `.cache/_quarantine_imdb_in_tpcds_store/` — **MOVED, NEVER
    DELETED** (the lesson from the earlier quarantine incident, which globbed `suggestions_*` and gutted
    fresh stores). Selected by a **double condition**: IMDb content (`movie_info`/`cast_info`/…) **AND**
    absence of TPC-DS tables — never by date alone.

@@ -14,7 +14,8 @@ import os
 import sys
 from collections import Counter, defaultdict
 
-sys.path.insert(0, "/home/laurapetrola/projects/Athena-2.0")
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)
 from src.pipeline.discovery.suggestion_store import _query_hash  # noqa: E402
 
 
@@ -41,7 +42,7 @@ CORPUS_P1 = set(
 )
 
 
-def causa_mechanics(errs):
+def mechanics_cause(errs):
     """Splits EXECUTION TIMEOUT (valid SQL that doesn't finish) from INVALID SQL."""
     t = " | ".join(str(e) for e in (errs or [])).lower()
     if "duplicate_attempt" in t:
@@ -60,7 +61,7 @@ def causa_mechanics(errs):
     return "other / no message"
 
 
-def fora_do_corpus(queries):
+def outside_corpus(queries):
     """The TPC-DS queries present that do NOT belong to the P1 corpus."""
     return sorted(
         q for q in queries
@@ -110,18 +111,18 @@ def main():
                 print(f"       {_c:>4}x  model={_m}")
                 print(f"             writer={_w}{_mark}")
             print("     A cell must measure ONE configuration. Before reporting, move the")
-            print("     minority ones to .cache/_quarentena_regime_misto/ — otherwise the number mixes")
+            print("     minority ones to .cache/_quarantine_mixed_regime/ — otherwise the number mixes")
             print("     regimes and the axis the cell exists to measure gets contaminated.")
 
-        _fora = fora_do_corpus(real)
-        if _fora and len(_fora) == len(real):
-            print(f"\n  {cell}: cell from ANOTHER corpus ({', '.join(_fora)}) — not from P1.")
+        _outside = outside_corpus(real)
+        if _outside and len(_outside) == len(real):
+            print(f"\n  {cell}: cell from ANOTHER corpus ({', '.join(_outside)}) — not from P1.")
             print("     Do not compare with P1 cells: different query sets.")
-        elif _fora:
-            _n = sum(len(real[q]) for q in _fora)
-            print(f"\n  {cell}: MIXTURE — {_n} runs on queries outside the corpus: {', '.join(_fora)}")
+        elif _outside:
+            _n = sum(len(real[q]) for q in _outside)
+            print(f"\n  {cell}: MIXTURE — {_n} runs on queries outside the corpus: {', '.join(_outside)}")
             print("     The numbers below INCLUDE these runs. Before comparing this cell with")
-            print("     another, move them to .cache/_quarentena_p2_fora_corpus/ — otherwise the comparison")
+            print("     another, move them to .cache/_quarantine_p2_off_corpus/ — otherwise the comparison")
             print("     is between different query sets (documentation/fixed_bugs.md #20).")
         tot = sum(len(v) for v in real.values())
         reach = sum(1 for v in real.values() if any(x["outcome"] == "rewrite_correct" for x in v))
@@ -143,7 +144,7 @@ def main():
         print(f"     outcomes: {dict(oc.most_common())}")
         _mf = [x for v in real.values() for x in v if x["outcome"] == "mechanics_failed"]
         if _mf:
-            _c = Counter(causa_mechanics(x.get("errors")) for x in _mf)
+            _c = Counter(mechanics_cause(x.get("errors")) for x in _mf)
             _to = _c.get("execution timeout", 0)
             print(f"     ├─ mechanics_failed by CAUSE: {dict(_c.most_common())}")
             if _to:

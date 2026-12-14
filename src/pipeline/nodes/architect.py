@@ -53,10 +53,10 @@ def _strategy_counters(state: dict, trigger: str | None) -> dict:
        `MAX_STRATEGY_ATTEMPTS` whether or not it produced a strategy: blowing the deadline IS spending an attempt.
        C1/P1 ran with the old behavior (the affected runs will have ended in a socket timeout).
     """
-    novo = trigger in _STRATEGY_TRIGGERS
+    is_new = trigger in _STRATEGY_TRIGGERS
     return {
-        "strategy_attempts": state.get("strategy_attempts", 0) + (1 if novo else 0),
-        "corrector_attempts": 0 if novo else state.get("corrector_attempts", 0),
+        "strategy_attempts": state.get("strategy_attempts", 0) + (1 if is_new else 0),
+        "corrector_attempts": 0 if is_new else state.get("corrector_attempts", 0),
     }
 
 
@@ -239,7 +239,7 @@ def architect(state: PipelineState) -> PipelineState:
     # "deterministic WRITE" BASELINE for the PhD, but it is NOT called here (not to be confused with _try_decomposed,
     # which exists but is dead on the live path).
     table_estimates = backend.extract_table_estimates(explain)
-    # ADVISOR (pivot 2026-06-19 — MEASUREMENT paper, see novas_direcoes_paper.md §6): the LLM ALWAYS proposes
+    # ADVISOR (pivot 2026-06-19 — MEASUREMENT paper, see the paper-direction notes, §6): the LLM ALWAYS proposes
     # (free-form), reading plan + hardware + metrics; the S=1 gate validates and the DBA reviews. The
     # deterministic detector LEFT the production path — it was STATIC (shape matches → fixed rewrite) and
     # contradicted the dynamic question we measure ("the model WEIGHS the context and decides"). The

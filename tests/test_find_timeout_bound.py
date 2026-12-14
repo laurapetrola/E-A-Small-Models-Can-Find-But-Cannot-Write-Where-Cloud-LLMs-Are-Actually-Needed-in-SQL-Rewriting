@@ -19,7 +19,7 @@ def test_non_strategy_trigger_keeps_counters():
     assert _strategy_counters(st, "free_form") == {"strategy_attempts": 2, "corrector_attempts": 1}
 
 
-def _simular_2agentes(monkeypatch, executor_out):
+def _simulate_2agents(monkeypatch, executor_out):
     """architect (always blows up) → corrector (repairs) → executor (`executor_out`) → real route."""
     monkeypatch.setattr(G, "two_agent_mode", lambda: True)
     monkeypatch.setattr(G, "_discovery_mode", lambda: False)
@@ -44,12 +44,12 @@ def _simular_2agentes(monkeypatch, executor_out):
 
 def test_two_agent_loop_terminates_on_no_gain(monkeypatch):
     # the ss_25074 case: the repair passes S=1 but with no gain ⇒ retry_hint ⇒ back to the architect
-    passes = _simular_2agentes(monkeypatch, {"reflection_errors": [], "retry_hint": "no gain"})
+    passes = _simulate_2agents(monkeypatch, {"reflection_errors": [], "retry_hint": "no gain"})
     assert passes == G.MAX_STRATEGY_ATTEMPTS
 
 
 def test_two_agent_loop_terminates_on_errors(monkeypatch):
-    passes = _simular_2agentes(monkeypatch, {"reflection_errors": ["Syntax error"], "retry_hint": None})
+    passes = _simulate_2agents(monkeypatch, {"reflection_errors": ["Syntax error"], "retry_hint": None})
     assert passes == G.MAX_STRATEGY_ATTEMPTS
 
 

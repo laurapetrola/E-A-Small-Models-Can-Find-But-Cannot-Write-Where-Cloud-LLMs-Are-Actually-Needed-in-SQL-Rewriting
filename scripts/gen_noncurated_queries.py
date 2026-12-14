@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the NON-CURATED TPC-DS query .json files from the raw templates in queries.md.
 
-POLICY (anti-bias, see novas_direcoes_paper.md §7.1): parameters are FIXED DETERMINISTIC values within the
+POLICY (anti-bias, see the paper-direction notes, §7.1): parameters are FIXED DETERMINISTIC values within the
 spec-defined ranges (declared below), NOT chosen for opportunity. These are PostgreSQL-dialect drafts
 (primary engine) — MySQL versions of these 10 need dsqgen (rollup/||/quoted-idents differ). UNTESTED here
 (no TPC-DS DB in this env): verify each runs; a query that fails to run is itself a datapoint (log it).

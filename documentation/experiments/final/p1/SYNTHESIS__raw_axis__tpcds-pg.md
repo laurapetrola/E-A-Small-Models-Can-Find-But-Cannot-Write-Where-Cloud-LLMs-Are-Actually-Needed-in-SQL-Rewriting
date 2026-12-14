@@ -31,7 +31,7 @@ that *"raw doesn't do FIND"*.
 
 ## The axis, cell by cell
 
-`alc` = reach (landed in ≥1 run) · `mech` = mechanical failures (the SQL doesn't even execute) · `equiv-fail` =
+`reach` = queries landed in ≥1 run · `mech` = mechanical failures (the SQL doesn't even execute) · `equiv-fail` =
 rewrite ran but did not preserve the result · denominator = 21 queries, except where indicated.
 
 > **No "consistent" column — on purpose (decision 23/08).** All these cells are **n=3**, and
@@ -40,7 +40,7 @@ rewrite ran but did not preserve the result · denominator = 21 queries, except 
 > Lowering the threshold to "majority of n" was rejected — it would make "consistent" mean 2/3 in one cell
 > and 3/5 in another, which is exactly the ambiguity the second ruler was created to eliminate.
 
-| cell | model | engine | plan | runs | q | alc | mech | equiv-fail |
+| cell | model | engine | plan | runs | q | reach | mech | equiv-fail |
 |---|---|---|---|---|---|---|---|---|
 | `p1_deepseek_raw` | `deepseek-r1:8b` `+think` | PG | **OFF** | 63 | 21 | **6** | 13 | 5 |
 | `p1_llama_raw` | `llama3.1:8b` `nothink` | PG | **OFF** | 63 | 21 | 3 | **42** | 8 |

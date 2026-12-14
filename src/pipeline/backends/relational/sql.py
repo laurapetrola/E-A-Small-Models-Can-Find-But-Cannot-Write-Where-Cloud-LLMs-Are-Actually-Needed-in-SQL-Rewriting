@@ -749,7 +749,7 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         backend supplies its own specialist prompt here without touching the corrector node.
         `cot=True` = rung 3 (CoT). `schema_context` = schema-linking rung: the retrieved REAL columns
         of the relevant tables, injected so the coder stops hallucinating column names (the dominant
-        WRITE-duro error). Empty string = baseline (off)."""
+        WRITE-hard error). Empty string = baseline (off)."""
         return _SQL_CORRECTOR_PROMPT.format(
             original=original, broken=broken, error="\n".join(self.sanitize_corrector_errors(errors)), history=history,
             tail=(_CORRECTOR_TAIL_COT if cot else _CORRECTOR_TAIL_DIRECT), schema=schema_context,
@@ -1195,23 +1195,23 @@ Return ONLY valid SQL — no explanation, no markdown, no code blocks, no traili
         missing = len(ref_set - cand_set)   # in the original, gone from the repair
         extra = len(cand_set - ref_set)     # appeared in the repair, not in the original
         dup_ref, dup_cand = n_ref - len(ref_set), n_cand - len(cand_set)
-        head = (f"result-set mismatch (S≠1) — amostra ordenada de até 100 linhas: "
-                f"original={n_ref}, sua reescrita={n_cand}.")
+        head = (f"result-set mismatch (S≠1) — ordered sample of up to 100 rows: "
+                f"original={n_ref}, your rewrite={n_cand}.")
         if missing and extra:
-            why = (f"{missing} linha(s) do original SUMIRAM e {extra} A MAIS apareceram → conteúdo divergente "
-                   f"(predicado, chave de JOIN ou projeção/colunas erradas).")
+            why = (f"{missing} row(s) of the original DISAPPEARED and {extra} EXTRA appeared → diverging content "
+                   f"(wrong predicate, JOIN key, or projection/columns).")
         elif extra and not missing:
-            why = (f"{extra} linha(s) A MAIS, nenhuma sumiu → você retorna linhas DEMAIS "
-                   f"(filtro faltando, JOIN multiplicando, ou falta DISTINCT/dedup).")
+            why = (f"{extra} EXTRA row(s), none disappeared → you return TOO MANY rows "
+                   f"(missing filter, a JOIN multiplying rows, or missing DISTINCT/dedup).")
         elif missing and not extra:
-            why = (f"{missing} linha(s) SUMIRAM, nenhuma a mais → você retorna linhas DE MENOS "
-                   f"(predicado restritivo demais, INNER onde devia ser OUTER JOIN, ou GROUP BY a mais).")
+            why = (f"{missing} row(s) DISAPPEARED, none extra → you return TOO FEW rows "
+                   f"(over-restrictive predicate, INNER where it should be OUTER JOIN, or an extra GROUP BY).")
         elif dup_cand != dup_ref:
-            why = (f"as linhas distintas batem mas a MULTIPLICIDADE difere "
-                   f"(duplicatas: original {dup_ref}, você {dup_cand}) → dedup/cardinalidade do JOIN.")
+            why = (f"the distinct rows match but the MULTIPLICITY differs "
+                   f"(duplicates: original {dup_ref}, yours {dup_cand}) → JOIN dedup/cardinality.")
         else:
-            why = "linhas distintas iguais mas contagem difere → ordenação/limite/duplicatas."
-        return f"{head} {why} Preserve EXATAMENTE o mesmo result-set (mesmas linhas e multiplicidade); NÃO mude a estratégia."
+            why = "same distinct rows but the count differs → ordering/limit/duplicates."
+        return f"{head} {why} Preserve EXACTLY the same result set (same rows and multiplicity); do NOT change the strategy."
 
     def extract_query(self, text: str) -> str:
         # Reasoning models (phi4-mini-reasoning, qwen3, deepseek-r1) wrap chain-of-thought in

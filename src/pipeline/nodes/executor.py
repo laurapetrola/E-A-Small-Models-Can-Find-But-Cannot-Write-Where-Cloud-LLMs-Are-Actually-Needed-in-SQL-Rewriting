@@ -206,7 +206,7 @@ def _verification_metadata(state: PipelineState, raw_sql: str, sf1_adjudicated: 
        describes how it was obtained.
     """
     from src.pipeline import verification as V
-    classe = V.classify_own_limit(raw_sql)
+    limit_cls = V.classify_own_limit(raw_sql)
     # R2-D3: in the uninformed-writer control σ is the FIXED text ⇒ the id is a readable LABEL
     # (`FIXED_STRATEGY_ID`, default `GENERIC_BASELINE`), not a hash — whoever reads the trace must see
     # right away that this σ did not come from a finder. Only when σ IS the fixed text: if a run ever
@@ -219,8 +219,8 @@ def _verification_metadata(state: PipelineState, raw_sql: str, sf1_adjudicated: 
         "verification_mode": V.verification_mode(),
         "scale_factor": V.scale_factor_label(sf1_adjudicated),
         "paired_strategy_id": _sid,
-        "order_by_class": classe,
-        "nondeterministic_own_limit": classe == "lim_noord",
+        "order_by_class": limit_cls,
+        "nondeterministic_own_limit": limit_cls == "lim_noord",
     }
 
 
@@ -351,7 +351,7 @@ def executor(state: PipelineState) -> PipelineState:
             opt_error_msg += f"\n{window_hint}"
         # Generic SQL-correctness scaffolding (clause order / double WHERE / per-group avg) — mechanical,
         # no benchmark identifier, no technique named. Helps the model write VALID SQL for the technique IT
-        # chose (FIND stays unaided; only the WRITE is scaffolded — see metodologia §0).
+        # chose (FIND stays unaided; only the WRITE is scaffolded — see the methodology notes, §0).
         _mech = getattr(backend, "mechanical_write_hint", None)
         mech_hint = _mech(optimized_sql, opt_err) if _mech is not None else None
         if mech_hint:

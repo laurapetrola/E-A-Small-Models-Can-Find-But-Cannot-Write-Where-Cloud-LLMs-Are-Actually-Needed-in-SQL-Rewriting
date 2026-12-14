@@ -105,7 +105,7 @@ workload, 54 of 76 were measured."* This is a **scale limitation**, not an engin
   lock deadlocks** (idle connections holding a lock), one of them costing 2h15 with no run at all.
   The failure mode records `baseline timeout`, which **looks like a model limit and is
   infrastructure**. This cell's 10 timeouts include that effect. Root cause fixed
-  (`pool_recycle` in `src/connections.py`) and a watchdog in `scripts/campanhas/watchdog_locks.sh`.
+  (`pool_recycle` in `src/connections.py`) and a watchdog in `scripts/campaigns/watchdog_locks.sh`.
 
 <!-- GENERATED BELOW — do not edit; regenerate with scripts/gen_cell_doc.py -->
 

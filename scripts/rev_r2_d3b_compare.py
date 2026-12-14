@@ -11,8 +11,9 @@ Criteria, identical to Step 2 (`rev_r2_d3_compare.py`), fixed before the results
   - failures: `mech_f` = `mechanics_failed`; equivalence rejection = `equivalence_failed_*`;
     gain-threshold rejection = `no_gain` (passed S=1, gain below the proportional threshold);
     other = `unverified` / `timeout`.
-  - full-scale (SF20) adjudication = the T7 rule: an accepted run depends on SF1 when
-    `original_floor_ms` is present OR `float_sensitive_sf1_only` is set (union, not sum).
+  - full-scale (SF20) adjudication = the T7 rule (same as `gen_table_T1.py` / `rev_r1_sf20_primary.py`):
+    an accepted run depends on SF1 when `original_floor_ms` is present OR `float_sensitive_sf1_only`
+    is set OR `metrics.execution_time.perf_scale == "SF1"` (union, not sum).
   - speedup = median + IQR over MEASURED gain only; lower bounds counted apart.
   - strata by the P1-1b outcome of the same (query, k): G1 accepted at attempt 1 · G2 accepted at
     attempt 2–3 (the only place where a σ_final advantage is possible) · G3 not accepted · null σ.
@@ -25,8 +26,8 @@ import os
 import statistics as st
 from collections import Counter, defaultdict
 
-RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-os.chdir(RAIZ)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(ROOT)
 
 MAN = json.load(open("documentation/experiments/revision_edbt27/arm_b_pairing_p1_1b.json"))
 PAIRS = MAN["pairs"]
@@ -53,7 +54,8 @@ def load(store: str, only_files: set[str] | None = None, n: int = 3):
 
 def sf1_dependent(r: dict) -> bool:
     e = ((r.get("metrics") or {}).get("execution_time") or {}) or {}
-    return bool(e.get("original_floor_ms")) or bool(r.get("float_sensitive_sf1_only"))
+    return (bool(e.get("original_floor_ms")) or bool(r.get("float_sensitive_sf1_only"))
+            or e.get("perf_scale") == "SF1")
 
 
 def pct(xs, p):

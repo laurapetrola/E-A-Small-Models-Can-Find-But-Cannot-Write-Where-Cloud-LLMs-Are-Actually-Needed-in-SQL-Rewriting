@@ -170,7 +170,7 @@ def test_opt_explain_floor_with_ok_sample_is_not_a_lower_bound(_wire, monkeypatc
     """FALSE-LAND #16b (2026-07-16, MySQL M2): the optimized's SAMPLE_HASH SUCCEEDS (optimized_timed_out
     False) but its EXPLAIN ANALYZE FLOORS at OPTIMIZED_FAST_TIMEOUT (opt_ms≈30000) — the two time out
     INDEPENDENTLY. #16 only checked optimized_timed_out (the sample signal), so it let opt_ms=30000 (a
-    FLOOR from the explain) become a lower bound vs the original's 45s floor → the 33,3% piso-vs-piso came
+    FLOOR from the explain) become a lower bound vs the original's 45s floor → the 33.3% floor-vs-floor came
     back by another route (real record: q1 run2). The lower bound must require the optimized EXPLAIN ANALYZE
     to have COMPLETED (opt_ms below ITS OWN budget). Here it floored → NO lb → SF1-perf lands it honestly."""
     monkeypatch.setenv("EXPLAIN_ANALYZE_TIMEOUT_S", "45")   # original floor 45s
@@ -182,7 +182,7 @@ def test_opt_explain_floor_with_ok_sample_is_not_a_lower_bound(_wire, monkeypatc
     out = executor_mod.executor({"raw_sql": RAW, "optimized_sql": OPT})
 
     et = out["validation_result"]["execution_time"]
-    assert et.get("improvement_lower_bound_pct") != pytest.approx(33.33, abs=1.0)  # no piso-vs-piso
+    assert et.get("improvement_lower_bound_pct") != pytest.approx(33.33, abs=1.0)  # no floor-vs-floor
     assert et.get("improvement_lower_bound_pct") is None                          # opt explain floored → no lb
     assert out.get("best_approved_sql") == OPT                                    # lands via SF1 instead
     assert et.get("perf_scale") == "SF1"
@@ -206,7 +206,7 @@ def test_optimized_timeout_floor_no_sf1_is_NOT_a_land(_wire, monkeypatch):
 
 def test_fullscale_definitive_mismatch_not_overturned_by_sf1(_wire, monkeypatch):
     """RETIRED OVERRIDE (#17): the full-scale original COMPLETES (hash 'ORIG20') and its result DIFFERS from
-    the rewrite → S≠1 DEFINITIVO. The old `scale_divergence` path let SF1 (equivalent) OVERTURN this and
+    the rewrite → S≠1 DEFINITIVE. The old `scale_divergence` path let SF1 (equivalent) OVERTURN this and
     ACCEPT — the q30 false-accept. Now the completing scale is the sole authority: a definitive full-scale
     S≠1 STANDS (reject), SF1 is NOT consulted to overturn it. `scale_divergence` must be False (retired)."""
     monkeypatch.setattr(executor_mod, "get_backend",

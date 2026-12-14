@@ -31,13 +31,13 @@ NOS = {
  "NG": (6.52, 1.00,1.52, 0.50, "No Gain (neu / reg)",         "S=1, no runtime gain",      "0.93", False),
  "LD": (6.52, 0.34,1.52, 0.50, "Speedup (spd)",               "S=1, faster beyond threshold", "white", False),
 }
-SETAS = [("Q","F",""), ("F","W",""), ("W","S1",""),
+ARROWS = [("Q","F",""), ("F","W",""), ("W","S1",""),
          ("S1","MF",""), ("S1","EQ",""), ("S1","NG",""), ("S1","LD","")]
 
 fig, ax = plt.subplots(figsize=(7.20, 3.02))
 ax.set_xlim(-0.05, 7.40); ax.set_ylim(-0.08, 3.26); ax.axis("off")
 
-def borda(k):
+def edge(k):
     x, y, w, h, *_ = NOS[k]; return x, y, w, h
 
 for k, (x, y, w, h, t, sub, fc, dash) in NOS.items():
@@ -49,30 +49,30 @@ for k, (x, y, w, h, t, sub, fc, dash) in NOS.items():
     ax.text(x, y-0.13, sub, ha="center", va="center", fontsize=5.4, color="0.25",
             linespacing=1.25, zorder=3)
 
-def seta(p0, p1, rot="", rad=0.0, dotted=False, lab=None, fs=5.4):
+def arrow(p0, p1, lbl="", rad=0.0, dotted=False, lab=None, fs=5.4):
     ax.add_patch(FancyArrowPatch(p0, p1, arrowstyle="-|>", mutation_scale=8, lw=0.95,
                  color="0.35" if dotted else "black", shrinkA=1, shrinkB=1,
                  linestyle=(0,(1.6,1.6)) if dotted else "solid",
                  connectionstyle=f"arc3,rad={rad}", zorder=1 if dotted else 4))
-    if rot:
+    if lbl:
         lx, ly = lab if lab else ((p0[0]+p1[0])/2, (p0[1]+p1[1])/2 + 0.12)
-        ax.text(lx, ly, rot, ha="center", va="center", fontsize=fs, zorder=5,
+        ax.text(lx, ly, lbl, ha="center", va="center", fontsize=fs, zorder=5,
                 bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none"))
 
-for a, b, rot in SETAS:
-    xa, ya, wa, _ = borda(a); xb, yb, wb, _ = borda(b)
+for a, b, lbl in ARROWS:
+    xa, ya, wa, _ = edge(a); xb, yb, wb, _ = edge(b)
     if abs(ya - yb) < 0.01:
-        seta((xa+wa/2, ya), (xb-wb/2, yb), rot)
+        arrow((xa+wa/2, ya), (xb-wb/2, yb), lbl)
     else:
-        seta((xa+wa/2, ya + (0.16 if yb > ya else -0.16)), (xb-wb/2, yb), rad=0.0)
+        arrow((xa+wa/2, ya + (0.16 if yb > ya else -0.16)), (xb-wb/2, yb), rad=0.0)
 
 _x0, _x1, _yv = 1.78, 4.60, 1.96
 ax.plot([_x0, _x1], [_yv, _yv], ls=(0,(2.5,1.6)), lw=0.95, color="0.35", zorder=1)
 for _x in (_x0, _x1):
     ax.plot([_x, _x], [_yv, Y+0.26], ls=(0,(2.5,1.6)), lw=0.95, color="0.35", zorder=1)
-seta(((_x0+_x1)/2, _yv), ((_x0+_x1)/2, 2.78-0.31),
+arrow(((_x0+_x1)/2, _yv), ((_x0+_x1)/2, 2.78-0.31),
      "no output within budget\n(2,400 s socket · 450 s FIND)", lab=((_x0+_x1)/2, 2.24), fs=5.2)
-seta((4.60, Y-0.41), (1.78, Y-0.25), "re-strategy (decomposed arms)", rad=-0.55, dotted=True,
+arrow((4.60, Y-0.41), (1.78, Y-0.25), "re-strategy (decomposed arms)", rad=-0.55, dotted=True,
      lab=(3.10, 0.50))
 
 fig.tight_layout(pad=0.12)

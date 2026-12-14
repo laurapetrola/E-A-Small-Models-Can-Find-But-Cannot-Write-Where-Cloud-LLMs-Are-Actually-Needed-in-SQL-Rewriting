@@ -16,7 +16,7 @@
 > ladder (the `aided-local` rung is in the queue, local and free).
 >
 > In conversation with: [`RAW__tpcds-mysql__raw__qwen__planON.md`](RAW__tpcds-mysql__raw__qwen__planON.md) (raw, 8/21) and
-> [`X-AC__tpcds-mysql__aidedcloud__qwen-CHAT-MORTO.md`](X-AC__tpcds-mysql__aidedcloud__qwen-CHAT-MORTO.md) (7/20), which show the single agent
+> [`X-AC__tpcds-mysql__aidedcloud__qwen-CHAT-DEAD.md`](X-AC__tpcds-mysql__aidedcloud__qwen-CHAT-DEAD.md) (7/20), which show the single agent
 > **tying or beating** the architecture on MySQL — the reverse of PostgreSQL.
 
 # The aided-MySQL wall, classified by ORIGIN — what each failure is, and which lever (if any) attacks it
