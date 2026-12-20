@@ -139,7 +139,7 @@ def main():
         print(f"\n  == {cell}" + (f"   [PANEL reading: the first {first_n} runs per query]" if first_n else ""))
         print(line)
         if timeouts:
-            print(f"     + {sum(timeouts.values())} baseline timeouts (NOT runs; --resume ignores them)"
+            print(f"     + {sum(timeouts.values())} pipeline timeouts (NOT runs; --resume ignores them)"
                   f" across {dict(timeouts)}")
         print(f"     outcomes: {dict(oc.most_common())}")
         _mf = [x for v in real.values() for x in v if x["outcome"] == "mechanics_failed"]

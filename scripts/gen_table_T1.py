@@ -76,14 +76,16 @@ def main():
 
     print("| cell | arm | dataset | engine | FIND | WRITE | queries | runs | **n** | reduced n | +timeouts |")
     print("|---|---|---|---|---|---|---|---|---|---|---|")
-    for c, a, d, e, ac, es, q, r, n, red, to in table_rows:  # to = baseline timeouts
+    for c, a, d, e, ac, es, q, r, n, red, to in table_rows:  # to = pipeline timeouts
         red_s = f"**{red}**" if red else "—"
         print(f"| `{c}` | {a} | {d} | {e} | {ac} | {es} | {q} | {r} | **{n}** | {red_s} | {to} |")
     print(f"| **TOTAL** | **{len(table_rows)} cells** | | | | | | **{tr}** | | | **{tt}** |")
     print()
-    print(f"> **{tr} real runs** across **{len(table_rows)} cells**. The **{tt} baseline timeouts** "
-          f"(**{100*tt/(tr+tt):.0f}%** of the {tr+tt} attempts) **are not runs** — the ORIGINAL query "
-          f"doesn't finish within budget, so there is no strategy or rewrite to count. "
+    print(f"> **{tr} real runs** across **{len(table_rows)} cells**. The **{tt} pipeline timeouts** "
+          f"(**{100*tt/(tr+tt):.0f}%** of the {tr+tt} attempts) **are not runs**: 513 end-to-end client "
+          f"socket timeouts (2,400 s) and 47 inference timeouts (450 s, all in Raw cells; 6 after an "
+          f"executed S=1 candidate, none above the speedup threshold), as in §3.3 and Table 2 of the "
+          f"paper. They never enter a denominator. "
           f"The **reduced n** column counts queries that stopped below the cell's `n` because they "
           f"hit the attempt ceiling; they are reported with the `n` they obtained.")
 
@@ -212,10 +214,14 @@ def t4():
     print("\n> **Reading `mech_f` as a block FLIPS the conclusion.** In `C4`, most of it is **EXECUTION "
           "timeout** — **valid** SQL that doesn't finish within budget. It is not a writing failure and "
           "cannot be summed as one.\n"
-          "> **`repeated rewrite`** is the writer resubmitting SQL already rejected earlier in the same "
-          "attempt loop — a distinct failure mode from a fresh syntax/reference error.\n"
-          "> **`semantic / other` is instrumentation debt**, not a finding: in those runs the cause "
-          "wasn't captured, so it isn't attributed to anything.")
+          "> **`repeated rewrite` (`duplicate_attempt`) is the retry loop running out:** the writer "
+          "resubmitted SQL that had already been rejected in the same session, i.e. it had no new idea. "
+          "It appears 17-35× per cell with a LOCAL writer and 0-2× with a CLOUD writer: the same WRITE "
+          "wall seen from another angle (*Exhausted Retries* in Table 5 of the paper).\n"
+          "> **`semantic / other`** collects non-syntax, non-timeout execution/binding faults "
+          "(`GROUP BY`/grouping errors, ambiguous projections, dialect/window limits, data-loss checks, "
+          "and one MySQL connection error in `C4`); the paper reports them under *Other / Runtime* "
+          "in Table 5.")
 
 
 def t6():

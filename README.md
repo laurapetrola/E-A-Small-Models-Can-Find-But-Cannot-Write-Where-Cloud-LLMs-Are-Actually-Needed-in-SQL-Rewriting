@@ -42,10 +42,12 @@ the **S=1 gate**: both the original and the rewritten query are **executed at fu
 result hashes and cardinalities must match. This is execution-based equivalence, **not** an LLM
 judge.
 
-**A baseline timeout is not a run.** When the *original* query does not finish within its budget,
-no strategy is ever requested and no rewrite is produced. These are counted and reported separately
-(**560** of 2,574 attempts, 22%) and never enter any denominator. If you recount our runs, use
-`scripts/cell_status.py`, which applies this rule.
+**A pipeline timeout is not a run.** Of the 2,574 logged attempts, **560** (22%) are discarded
+pipeline timeouts: **513** end-to-end client socket timeouts (2,400 s, before any server response)
+and **47** inference timeouts (450 s, all in Raw cells; 6 after an executed S=1 candidate, none
+above the speedup threshold), as in §3.3 and Table 2 of the paper. They are counted and reported
+separately and never enter any denominator. If you recount our runs, use `scripts/cell_status.py`,
+which applies this rule.
 
 ---
 
@@ -158,14 +160,21 @@ coordinates:
 
 [`documentation/experiments/final/p1/ARTIFACT_MANIFEST.md`](documentation/experiments/final/p1/ARTIFACT_MANIFEST.md)
 classifies **every** store in the original repository, including the ones that did **not** go into
-the paper and why. Three kinds of store ship here without entering the 2,014:
+the paper and why. Five kinds of store ship here without entering the 2,014:
 
-- **three infeasibility measurements** the paper cites as evidence that a configuration could not be
-  run at all (contribution C1-b);
-- **`control_monolithic_flash`** — an earlier-regime monolithic control. §4.6 cites three of its
-  measurements in the `q38` counter-example, so it ships in order to be checkable. It is **not**
-  the paper's `C3` cell, which is `control_monolithic_flash_p1` (`+noplan`). The two differ in plan
-  hints and schema linking; the paper says so explicitly at that point.
+- **the two exploratory JOB stores** cited in §5.3 (and for H3 in §5.2),
+  `suggestions_p1_deepseek_aided_local_imdb_raw` and `suggestions_p1_llama_aided_local_imdb_raw`;
+- **`control_monolithic_flash`** — an earlier-regime monolithic control, kept for completeness.
+  It is **not** the paper's `C3` cell, which is `control_monolithic_flash_p1` (`+noplan`); the two
+  differ in plan hints and schema linking;
+- **the uninformed-writer controls** (§4.5) on `C1` and `P1-1b`, in `suggestions_rev_r2_*` and
+  `suggestions_rev_r2b_*`;
+- **the `W2` context-window controls** (§3.3), 16K and its contemporaneous 4K control, in
+  `suggestions_rev_w2_ctx16k` and `suggestions_rev_w2_ctx4k`;
+- **the 40 SQLStorm variants** (§4.7), in `suggestions_rev_r1_sqlstorm_{raw,aided}`.
+
+One further store is **archived for completeness only** and is not cited in the revised paper: the
+cut `LB` cell, in `suggestions_p1_qwen_aided_local_schemalink_reaoff`.
 
 ---
 
