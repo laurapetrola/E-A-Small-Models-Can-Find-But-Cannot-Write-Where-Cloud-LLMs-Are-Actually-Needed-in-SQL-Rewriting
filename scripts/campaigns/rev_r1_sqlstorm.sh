@@ -33,7 +33,7 @@ RUNS=3
 MANIFEST=documentation/experiments/revision_edbt27/sqlstorm_tpcds_candidates.json
 STORE_AIDED=.cache/suggestions_rev_r1_sqlstorm_aided
 STORE_RAW=.cache/suggestions_rev_r1_sqlstorm_raw
-BALANCE_MIN=3      # US$ — below this Aided does not even start (T6 gave 0.03–0.13/run ⇒ 120 runs ≤ ~US$ 8 in the worst case)
+BALANCE_MIN=3      # US$ — below this Aided does not even start (T6 gave 0.06–0.13/run ⇒ 120 runs ≤ ~US$ 8 in the worst case)
 
 balance(){ $PY - <<'EOF'
 from dotenv import dotenv_values; import httpx

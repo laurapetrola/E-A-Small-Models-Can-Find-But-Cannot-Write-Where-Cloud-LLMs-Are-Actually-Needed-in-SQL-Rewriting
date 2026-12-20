@@ -222,13 +222,13 @@ def t6():
     print("\n\n## T6 — HYBRID ARM COST\n")
     print("| cell | runs | measured US$/run | source |")
     print("|---|---|---|---|")
-    print("| `P1-1c` (r1→flash) | 63 | **US$ 0.032** | balance 3.32 → 1.50 across 29 runs (09/09) |")
+    print("| `P1-1c` (r1→flash) | 29 | **US$ 0.063** | balance 3.32 → 1.50 across 29 runs (09/09, isolated window) |")
     print("| `P1-1b` (mistral→flash) | 66 | **US$ 0.127** | complete cell (08/09) |")
-    print("\n> **Report the RANGE, never the average.** The 4× difference is not noise: it comes from the **mix "
+    print("\n> **Report the RANGE, never the average.** The 2× difference is not noise: it comes from the **mix "
           "of outcomes**. `P1-1b` fails a lot at the writer (32% `mech_f` of attempts) and each failure "
           "costs a retry — output tokens are **93%** of the cost. `P1-1c` lands on the first try.\n"
           "> **The practical consequence:** local FIND (free, private) + cloud WRITE at "
-          "**US$ 0.03-0.13 per query**.")
+          "**US$ 0.06-0.13 per run** (`flash` writer).")
 
 
 def t7():

@@ -175,7 +175,7 @@ We would rather state this than have you discover it.
 
 | | |
 |---|---|
-| **Cloud cells cost money** | US$ **0.03–0.13 per run**, and they need a DeepSeek API key. The local arms (`raw`, `aided-local`) cost nothing. |
+| **Cloud cells cost money** | US$ **0.06–0.13 per run** (`flash` writer), and they need a DeepSeek API key. The local arms (`raw`, `aided-local`) cost nothing. |
 | **One model is gone** | `deepseek-v4-pro` was retired on **2026-09-14**. Stores that name it cannot be re-run; a request today returns Flash under the old name. The paper's cloud results use **`deepseek-v4-flash` only**, accessed 2026-08-23 → 2026-09-11. |
 | **The cloud API drifts** | We observed the same configuration produce different outcomes weeks apart. Every cloud A/B in the paper is run **paired**, contemporaneously, for this reason. Local models do not drift. |
 | **Databases are large** | ~124 GB across the three instances. Generated, not shipped. |
