@@ -14,6 +14,9 @@ Boxes are rounded, never diamonds - branching is read from the labeled edges, no
 """
 import matplotlib
 matplotlib.use("Agg")
+# TrueType (Type 42) fonts: some camera-ready checks reject Type 3
+matplotlib.rcParams["pdf.fonttype"] = 42
+matplotlib.rcParams["ps.fonttype"] = 42
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
 
@@ -24,7 +27,7 @@ NOS = {
  "Q":  (0.50, Y,   0.82, 0.50, "ORIGINAL",        "query",                            "white", False),
  "F":  (1.78, Y,   1.00, 0.50, "FIND",            "derive the strategy",              "white", False),
  "W":  (3.08, Y,   1.12, 0.50, "WRITE",           "dialect SQL emission",             "white", False),
- "S1": (4.60, Y,   1.58, 0.82, "S=1 GATE",        "time original + rewrite\nwarm-up + median of 3\nfull result-multiset hash", "0.80", False),
+ "S1": (4.60, Y,   1.58, 0.82, "S=1 GATE",        "time original + rewrite\nwarm-up + median of 3\nrow count + MD5 result hash", "0.80", False),
  "TB": (3.19, 2.78,1.86, 0.62, "INCOMPLETE ATTEMPT","no strategy, no rewrite\nnever in a denominator","0.93", True),
  "MF": (6.52, 2.52,1.52, 0.50, "Mechanical Failure (mech_f)", "does not execute / timeout", "0.93", False),
  "EQ": (6.52, 1.86,1.52, 0.50, "Semantic Divergence (sem_d)", "hash mismatch",             "0.93", False),
@@ -44,14 +47,15 @@ for k, (x, y, w, h, t, sub, fc, dash) in NOS.items():
     ax.add_patch(FancyBboxPatch((x-w/2, y-h/2), w, h,
                  boxstyle="round,pad=0.012,rounding_size=0.05", facecolor=fc,
                  edgecolor="black", lw=1.0, linestyle=(0,(2.5,1.6)) if dash else "solid", zorder=2))
-    ax.text(x, y+0.10, t, ha="center", va="center", fontsize=7.0 if len(t) <= 20 else 6.1,
+    dy = 0.06 if sub.count("\n") == 2 else 0.0      # three subtitle lines: raise the title
+    ax.text(x, y+0.10+3*dy, t, ha="center", va="center", fontsize=7.0 if len(t) <= 20 else 5.9,
             weight="bold", zorder=3)
-    ax.text(x, y-0.13, sub, ha="center", va="center", fontsize=5.4, color="0.25",
+    ax.text(x, y-0.13+dy/2, sub, ha="center", va="center", fontsize=6.0, color="0.25",
             linespacing=1.25, zorder=3)
 
 def arrow(p0, p1, lbl="", rad=0.0, dotted=False, lab=None, fs=5.4):
     ax.add_patch(FancyArrowPatch(p0, p1, arrowstyle="-|>", mutation_scale=8, lw=0.95,
-                 color="0.35" if dotted else "black", shrinkA=1, shrinkB=1,
+                 color="0.35" if dotted else "black", shrinkA=1, shrinkB=2,
                  linestyle=(0,(1.6,1.6)) if dotted else "solid",
                  connectionstyle=f"arc3,rad={rad}", zorder=1 if dotted else 4))
     if lbl:
@@ -64,16 +68,16 @@ for a, b, lbl in ARROWS:
     if abs(ya - yb) < 0.01:
         arrow((xa+wa/2, ya), (xb-wb/2, yb), lbl)
     else:
-        arrow((xa+wa/2, ya + (0.16 if yb > ya else -0.16)), (xb-wb/2, yb), rad=0.0)
+        arrow((xa+wa/2, ya + (0.16 if yb > ya else -0.16)), (xb-wb/2-0.035, yb), rad=0.0)
 
 _x0, _x1, _yv = 1.78, 4.60, 1.96
 ax.plot([_x0, _x1], [_yv, _yv], ls=(0,(2.5,1.6)), lw=0.95, color="0.35", zorder=1)
 for _x in (_x0, _x1):
     ax.plot([_x, _x], [_yv, Y+0.26], ls=(0,(2.5,1.6)), lw=0.95, color="0.35", zorder=1)
 arrow(((_x0+_x1)/2, _yv), ((_x0+_x1)/2, 2.78-0.31),
-     "no output within budget\n(2,400 s socket · 450 s FIND)", lab=((_x0+_x1)/2, 2.24), fs=5.2)
+     "no output within budget\n(2,400 s socket · 450 s FIND)", lab=((_x0+_x1)/2, 2.22), fs=6.0)
 arrow((4.60, Y-0.41), (1.78, Y-0.25), "re-strategy (decomposed arms)", rad=-0.55, dotted=True,
-     lab=(3.10, 0.50))
+     lab=(3.19, 0.13), fs=6.0)
 
 fig.tight_layout(pad=0.12)
 _kw = dict(bbox_inches="tight", pad_inches=0.02)

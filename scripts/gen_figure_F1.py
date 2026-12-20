@@ -14,6 +14,9 @@ Width is fixed by \\columnwidth (~3.3 in); two box columns is what fits without 
 """
 import matplotlib
 matplotlib.use("Agg")
+# TrueType (Type 42) fonts: some camera-ready checks reject Type 3
+matplotlib.rcParams["pdf.fonttype"] = 42
+matplotlib.rcParams["ps.fonttype"] = 42
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch
 
@@ -34,7 +37,7 @@ ROWS = [
 ]
 
 fig, ax = plt.subplots(figsize=(3.32, 2.62))
-ax.set_xlim(-0.04, 3.10); ax.set_ylim(-0.10, 2.52); ax.axis("off")
+ax.set_xlim(-0.04, 3.10); ax.set_ylim(-0.20, 2.52); ax.axis("off")
 
 
 def box(x, y, w, t, fc, fs=7.0):
@@ -57,12 +60,12 @@ for label, y, pair, span in ROWS:
         box(X_FIND,  y, BW, pair[0][0], pair[0][1])
         box(X_WRITE, y, BW, pair[1][0], pair[1][1])
 
-for x, fc, t in ((X_LAB - 0.52, LOCAL, "local ($\\leq$8B, no marginal cost)"),
-                 (X_LAB + 0.92, CLOUD, "cloud (paid API)")):
-    ax.add_patch(FancyBboxPatch((x, -0.02), 0.13, 0.13,
+for x, fc, t in ((0.22, LOCAL, "local ($\\leq$8B, zero marginal API cost)"),
+                 (2.12, CLOUD, "cloud (paid API)")):
+    ax.add_patch(FancyBboxPatch((x, -0.13), 0.13, 0.13,
                  boxstyle="round,pad=0.004,rounding_size=0.02",
                  facecolor=fc, edgecolor="black", lw=0.8))
-    ax.text(x + 0.18, 0.045, t, ha="left", va="center", fontsize=6.0, color="0.2")
+    ax.text(x + 0.18, -0.065, t, ha="left", va="center", fontsize=6.0, color="0.2")
 
 fig.tight_layout(pad=0.10)
 _kw = dict(bbox_inches="tight", pad_inches=0.02)
