@@ -143,6 +143,7 @@ Every artifact below is regenerated from the stores. Run these from the artifact
 | **revision:** inference latency vs. baseline time, Spearman ρ (1,524 runs) | `.venv/bin/python scripts/rev_h4_spearman.py` | all 28 paper cells |
 | **revision:** speedup distribution, regressions, break-even | `.venv/bin/python scripts/speedup_distribution_table.py --out <file.json>` | all 28 paper cells |
 | **revision:** uninformed-writer controls on `C1` and `P1-1b` | `.venv/bin/python scripts/rev_r2_d3_compare.py` · `scripts/rev_r2_d3b_compare.py` | the control stores, see below |
+| **revision:** adherence audit of the five audited cells (frame F1: 147 accepted, 144 on-menu, 3 additive, 0 substitutive, 98.0%; `adherence_offmenu.py --claim-cells` gives the pre-revalidation 161/157/3/1) and the response-letter Tables R1/R2 with the control strata | `.venv/bin/python scripts/f1_adherence.py --check` · `scripts/f1_letter_tables.py --check` | `P1-1b`, `P1-1a`, `P1-1c`, `C1`, `SL1`; all 28 paper cells; the control stores |
 | **revision:** SQLStorm variants | `.venv/bin/python scripts/rev_r1_sqlstorm_consolidate.py` | `suggestions_rev_r1_sqlstorm_{raw,aided}` |
 
 The stores and scripts added for the revision are described in

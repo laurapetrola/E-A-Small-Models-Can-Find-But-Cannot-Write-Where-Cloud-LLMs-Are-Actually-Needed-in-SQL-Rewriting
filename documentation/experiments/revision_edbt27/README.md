@@ -136,7 +136,10 @@ python scripts/speedup_distribution_table.py --out /tmp/speedup.json  # speedup 
 python scripts/rev_r2_d3_compare.py          # uninformed-writer control, arms A vs B
 python scripts/rev_r2_d3b_compare.py         # same control on P1-1b (mistral:7b -> flash)
 python scripts/rev_r1_sqlstorm_consolidate.py
+python scripts/f1_adherence.py --check       # adherence audit, 5 cells: 147 accepted, 144 on-menu, 3 additive, 0 substitutive (98.0%)
+python scripts/f1_letter_tables.py --check   # letter Tables R1 (C2 vs C3) and R2 (per query), 335/1,067 + 10 = 340/1,077, control strata
 # all of the above honour P1_FRAME=F1 (default) | F2 | base
+python scripts/adherence_offmenu.py --claim-cells  # same audit over the stores as recorded (no frame): 161 / 157 / 3 / 1
 python -m pytest -q tests/                   # DB-backed tests skip without TEST_PG_URI / TEST_MYSQL_URI
 ```
 

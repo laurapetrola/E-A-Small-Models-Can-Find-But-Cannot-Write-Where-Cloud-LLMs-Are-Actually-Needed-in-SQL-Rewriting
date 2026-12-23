@@ -31,17 +31,16 @@ from src.pipeline.discovery.structural_signature import (
 
 DIALECT = "postgres"
 
+# Cells that back the adherence claim in the paper (the five audited cells of §4.5).
+# Over the stores as recorded (frame `base`, no exclusions) `--claim-cells` gives 161 accepted runs,
+# 157 on-menu, 3 additive, 1 substitutive; under frame F1 use `scripts/f1_adherence.py`
+# (147 / 144 / 3 / 0).
 CLAIM_CELLS = [
-    "suggestions_system_pro_tpcds_pg",
-    "suggestions_system_pro_fresh",
-    "suggestions_system_flash_tpcds_pg",
-    "suggestions_system_flash_fresh",
-    "suggestions_p1_llama_aided_fresh0803",
-    "suggestions_p1_llama_aided_hint_fresh0803",
-    "suggestions_6_fresh0804",
-    "suggestions_qwen_aided_hint_planon",
-    "suggestions_masking_ab_qwen_planon",
-    "suggestions_alllocal_hint0806",
+    "suggestions_p1cloud_mistral_flash",          # P1-1b, the headline cell (mistral -> flash)
+    "suggestions_p1cloud_llama_flash",            # P1-1a
+    "suggestions_p1cloud_deepseek_flash",         # P1-1c
+    "suggestions_p1cloud_qwen_flash",             # C1
+    "suggestions_p1_qwen_aided_local_schemalink", # SL1, the local arm, for contrast
 ]
 
 
