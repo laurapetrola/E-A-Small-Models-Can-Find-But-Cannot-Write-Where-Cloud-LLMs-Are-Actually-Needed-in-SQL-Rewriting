@@ -10,7 +10,11 @@ embedded title was clipped in the PDF).
 Outcome labels follow the paper's section 4.1 taxonomy. `no_gain` is one store outcome but two
 paper categories (regression and neutral); the split is data-backed.
 """
-import glob, json, collections
+import argparse, glob, json, collections, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# 2026-12-22, FRAME F1: excluded lands come ONLY from the manifest, through f1_frame
+# (`P1_FRAME=base` = the 487 pre-revalidation lands).
+import f1_frame as F  # noqa: E402
 import matplotlib
 matplotlib.use("Agg")
 # TrueType (Type 42) fonts: some camera-ready checks reject Type 3
@@ -46,7 +50,7 @@ def reach(store, cap=3, model_filter=None, only=None):
         w = w.get("model") if isinstance(w, dict) else w
         if r.get("outcome") == "timeout" and not w:
             continue
-        d[r.get("query_hash")].append(r.get("outcome"))
+        d[r.get("query_hash")].append(F.outcome(r, f))   # excluded land => "excluded" (still a run)
     d = {q: v[:cap] for q, v in d.items() if only is None or q in only}
     return sum(1 for v in d.values() if "rewrite_correct" in v), len(d)
 
@@ -90,9 +94,12 @@ def f3():
     for x, y1, y2, r in zip(xs, cloud_gain, local_gain, labels):
         # qwen (x=6) and deepseek-r1 (x=7) are neighbors: one is labeled to the left of its marker,
         # the other below it; otherwise each name lands on the other model's point.
+        # 2026-12-22 (frame F1): the label goes left only when the right-hand neighbour is ADJACENT
+        #    (<= 1 query). With xs = [1, 3, 5, 7] the old rule ("2nd largest x") put "qwen3:8b" on
+        #    top of "llama", which ended up at the same height (+7).
         if x == max(xs):
             pos = [((4, -10), "center"), ((4, -10), "center")]
-        elif x == sorted(xs)[-2]:
+        elif x == sorted(xs)[-2] and max(xs) - x <= 1:
             pos = [((-5, -2.5), "right"), ((-5, -2.5), "right")]
         else:
             pos = [((6, -2.5), "left"), ((0, -10), "center")]
@@ -170,7 +177,12 @@ def f5():
              ("equivalence_failed_semantic", "Semantic Divergence (sem_d)", "0.45", "xxx"),
              ("no_gain", "No Gain (neu / reg)", "0.75", "..."),
              ("rewrite_correct", "Speedup (spd)", "white", "///"),
+             ("excluded", "Excl. (non-equiv./vacuous)", "0.6", "++"),
              ("__other__", "Other (timeout, unverified, structural)", "0.9", "\\\\")]
+    # 2026-12-22, FRAME F1: the lands excluded by the manifest (q25 vacuous / non-equivalent on SF1)
+    #    get their OWN category — never add them to mech_f or no_gain. The run stays in the cell's
+    #    denominator (the 2,014-run total does not change).
+    n_excl = collections.Counter()
     labels, data = [], []
     for group_name, cells in groups:
         for cell_name, store in cells:
@@ -179,9 +191,10 @@ def f5():
                 try: r = json.load(open(f))
                 except Exception: continue
                 w = r.get("writer"); w = w.get("model") if isinstance(w, dict) else w
-                o = r.get("outcome")
+                o = F.outcome(r, f)
                 if o == "timeout" and not w: continue
                 c[o] += 1; n += 1
+            n_excl[cell_name] = c["excluded"]
             main = [100 * c[k] / n for k, _, _, _ in ORDER[:-1]]
             main.append(100 - sum(main))
             labels.append(cell_name); data.append(main)
@@ -222,7 +235,7 @@ def f5():
         start = end + 2
     ax.set_ylim(0, 100)
     h, l = ax.get_legend_handles_labels()
-    o = [0, 1, 4, 2, 3]                  # longest label ("Other") in column 1, so the legend fits
+    o = [0, 1, 5, 2, 3, 4]               # longest label ("Other") in column 1, so the legend fits
     _leg = ax.legend([h[i] for i in o], [l[i] for i in o], fontsize=6.5, ncol=2, columnspacing=0.8, handlelength=1.5,
                      handletextpad=0.4, borderpad=0.3, labelspacing=0.3, loc="lower center", framealpha=1,
                      bbox_to_anchor=(0.46, 1.06), borderaxespad=0)
@@ -234,8 +247,15 @@ def f5():
     fig.savefig(f"{OUT}/F5_mech_f_collapse.png", dpi=200, **_kw)
     mf = [d[0] for d in data if sum(d) > 0]
     print(f"  F5: mech_f local={[f'{v:.0f}' for v in mf[:6]]} · cloud={[f'{v:.0f}' for v in mf[6:]]}")
+    print(f"  F5: excluded per cell={dict(n_excl)} (total {sum(n_excl.values())} of the "
+          f"{len(F.EXCLUDED)} in the manifest; the rest are in cells outside F5)")
 
 
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=OUT, help="output directory (default: the paper's figures)")
+    OUT = ap.parse_args().out
+    os.makedirs(OUT, exist_ok=True)
+    print(f"  {F.describe()} -> {OUT}")
     f3(); f4(); f5()
     print(f"  saved to {OUT}/ (PDF for LaTeX, PNG for checking)")

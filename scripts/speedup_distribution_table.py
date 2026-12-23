@@ -38,9 +38,14 @@ import math
 import os
 import re
 import statistics as st
+import sys
 from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+# 2026-12-22, FRAME F1: excluded lands come ONLY from the manifest, through f1_frame
+# (`P1_FRAME=base` = the 487 pre-revalidation lands).
+import f1_frame as F  # noqa: E402
 
 
 def load_cells() -> dict[str, tuple]:
@@ -71,7 +76,7 @@ def load_records() -> list[dict]:
             # T1's STORE_FILTER: `tpcds_mysql` is a MIXED store (plan + noplan regime); only noplan is P1.
             if store == "tpcds_mysql" and "noplan" not in (r.get("model") or ""):
                 continue
-            r["_cell"], r["_arm"], r["_ds"], r["_eng"] = cell, arm, ds, eng
+            r["_cell"], r["_arm"], r["_ds"], r["_eng"], r["_f"] = cell, arm, ds, eng, f
             recs.append(r)
     return recs
 
@@ -97,11 +102,14 @@ def pct(xs: list[float], p: float) -> float | None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--latex", action="store_true", help="prints the LaTeX body of the appendix table")
-    ap.add_argument("--out", default=".cache/_r1d3_speedup_distribution.json")
+    # the base frame keeps the historical path; F1/F2 write to a NEW file (never overwrite it)
+    ap.add_argument("--out", default=".cache/_r1d3_speedup_distribution.json" if F.FRAME == "base"
+                    else f".cache/_r1d3_speedup_distribution_{F.FRAME}.json")
     a = ap.parse_args()
 
     recs = load_records()
-    lands = [r for r in recs if r.get("outcome") == "rewrite_correct"]
+    print(f"  {F.describe()}")
+    lands = [r for r in recs if F.accepted(r, r["_f"])]
 
     # ── 1. SPEEDUP DISTRIBUTION ────────────────────────────────────────────────────────────
     # `measured` requires original_ms AND optimized_ms. `lower_bound` are the ones that only have the "≥".
@@ -110,6 +118,8 @@ def main() -> None:
     improvement = [et(r)["improvement_pct"] for r in measured if et(r).get("improvement_pct") is not None]
     speedup = [et(r)["original_ms"] / et(r)["optimized_ms"] for r in measured if et(r)["optimized_ms"]]
     lb = [et(r)["improvement_lower_bound_pct"] for r in lower_bound]
+    measured_full = [r for r in measured if F.full_scale(r, r["_ds"], r["_f"])]
+    impr_full = [et(r)["improvement_pct"] for r in measured_full if et(r).get("improvement_pct") is not None]
 
     print("=" * 78)
     print("1. SPEEDUP DISTRIBUTION  (only lands with a MEASURED gain)")
@@ -117,7 +127,11 @@ def main() -> None:
     print(f"  runs in the corpus  : {len(recs)}")
     print(f"  lands (S=1 + gain)  : {len(lands)}")
     print(f"  ├─ MEASURED gain    : {len(measured)}")
-    print(f"  └─ LOWER BOUND only : {len(lower_bound)}   NOT included in the statistics below")
+    print(f"  │   ├─ full scale   : {len(measured_full)}" + (
+        f"  (median {st.median(impr_full):.1f}%, IQR {pct(impr_full,.25):.1f}–{pct(impr_full,.75):.1f})" if impr_full else ""))
+    print(f"  │   └─ SF1-dep      : {len(measured) - len(measured_full)}")
+    print(f"  └─ LOWER BOUND only : {len(lower_bound)} ({sum(r['_ds'] == 'TPC-DS' for r in lower_bound)} TPC-DS · "
+          f"{sum(r['_ds'] == 'IMDb' for r in lower_bound)} IMDb)   NOT included in the statistics below")
     if improvement:
         print(f"\n  improvement %  median {st.median(improvement):6.1f}   mean {st.fmean(improvement):6.1f}")
         print(f"              p25 {pct(improvement,.25):5.1f} · p50 {pct(improvement,.50):5.1f} · "
@@ -259,19 +273,28 @@ def main() -> None:
 
     output = {
         "runs_corpus": len(recs), "lands": len(lands),
-        "measured_gain": len(measured), "lower_bound_only": len(lower_bound),
+        "frame": F.FRAME, "measured_gain": len(measured), "measured_gain_full_scale": len(measured_full),
+        "lower_bound_only": len(lower_bound),
+        "lower_bound_only_tpcds": sum(r["_ds"] == "TPC-DS" for r in lower_bound),
         "improvement_pct": {"median": round(st.median(improvement), 2) if improvement else None,
                          "mean": round(st.fmean(improvement), 2) if improvement else None,
                          "p25": pct(improvement, .25), "p75": pct(improvement, .75), "p90": pct(improvement, .90)},
         "speedup": {"geometric": round(geo(speedup), 3) if speedup else None,
                     "median": round(st.median(speedup), 3) if speedup else None,
-                    "max": round(max(speedup), 2) if speedup else None},
+                    "max": round(max(speedup), 2) if speedup else None,
+                    "geometric_baseline_gt1s": round(geo([et(r)["original_ms"] / et(r)["optimized_ms"] for r in measured
+                                                          if et(r)["optimized_ms"] and et(r)["original_ms"] > 1000]), 3)
+                    if measured else None,
+                    "n_baseline_gt1s": sum(1 for r in measured if et(r)["optimized_ms"] and et(r)["original_ms"] > 1000)},
         "regressions": {"comparable": len(comparable), "n": len(regressed),
                        "pct": round(100 * len(regressed) / len(comparable), 2) if comparable else None,
                        "worst_pct": round(min(p for p, _ in regressed), 2) if regressed else None},
         "aggregate_reduction_per_cell": aggregate,
         "break_even": {"product_median": st.median(be_prod) if be_prod else None,
-                       "with_labeler_median": st.median(be_tot) if be_tot else None},
+                       "with_labeler_median": st.median(be_tot) if be_tot else None,
+                       "baseline_gt1s_median": st.median(be_heavy) if be_heavy else None,
+                       "baseline_gt1s_pct_le10": round(100 * sum(1 for x in be_heavy if x <= 10) / len(be_heavy))
+                       if be_heavy else None, "baseline_gt1s_n": len(be_heavy)},
     }
     out_path = os.path.join(ROOT, a.out)
     # Never overwrite an output this version did not write: the historical

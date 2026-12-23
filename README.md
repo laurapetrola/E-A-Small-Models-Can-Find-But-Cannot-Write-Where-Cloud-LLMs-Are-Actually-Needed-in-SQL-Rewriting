@@ -2,8 +2,8 @@
 
 Submitted to **EDBT 2027**, Experiments & Analysis track.
 
-**EDBT 2027 revision.** The data and code added for the revision (complete-result gate, uninformed-writer
-control, W2 window control, SQLStorm sample) are described in
+**EDBT 2027 revision.** The data and code added for the revision (complete-result gate, full revalidation of the 487
+accepted runs (frame F1), uninformed-writer control, W2 window control, SQLStorm sample) are described in
 [documentation/experiments/revision_edbt27/README.md](documentation/experiments/revision_edbt27/README.md).
 
 This artifact contains the measurement harness, the query workloads, every execution record behind
@@ -137,8 +137,9 @@ Every artifact below is regenerated from the stores. Run these from the artifact
 | any single cell's numbers | `.venv/bin/python scripts/cell_status.py <store>` | `.cache/suggestions_<store>` |
 | any cell document | `.venv/bin/python scripts/gen_cell_doc.py <store> --out <file.md>` | idem |
 | the inventory of every store | `.venv/bin/python scripts/gen_artifact_manifest.py` | all stores |
-| **revision:** S=1 at full scale vs. SF1 dependence (T7: 286 of 487 accepted runs at full scale, 201 SF1-dependent) | `.venv/bin/python scripts/gen_table_T1.py` (section T7) | all 28 paper cells |
-| **revision:** coverage and gain at full scale only (134/542 cell–query pairs; median 29.6% [10.9–70.9], n=282) | `.venv/bin/python scripts/rev_r1_sf20_primary.py` | all 28 paper cells |
+| **revision:** S=1 at full scale vs. SF1 dependence (T7: 280 of 447 accepted runs at full scale, 167 SF1-dependent; `P1_FRAME=base` reproduces the pre-revalidation 286/487) | `.venv/bin/python scripts/gen_table_T1.py` (section T7) | all 28 paper cells |
+| **revision:** coverage and gain at full scale only (129/542 cell–query pairs; median 30.1% [11.4–71.7], n=276; `P1_FRAME=base` reproduces the pre-revalidation 134/542, 29.6% [10.9–70.9], n=282) | `.venv/bin/python scripts/rev_r1_sf20_primary.py` | all 28 paper cells |
+| **revision:** frame F1 check — 323/323 numbers of the revised paper against `final_metrics_snapshot.json` (exit 1 on any divergence); revalidation runner `revalidate_all_487.py`, manifest check `build_f1_exclusions.py --check` and `f1_kn_stable.py` are described in [`documentation/experiments/revision_edbt27/README.md`](documentation/experiments/revision_edbt27/README.md). `elapsed_s` in `results_q*.jsonl` was measured with `time.time()`; the paper uses only the digests and verdicts | `.venv/bin/python scripts/validate_f1_snapshot.py` | all 28 paper cells, control stores, `.cache/reval_487_full_gate/` |
 | **revision:** inference latency vs. baseline time, Spearman ρ (1,524 runs) | `.venv/bin/python scripts/rev_h4_spearman.py` | all 28 paper cells |
 | **revision:** speedup distribution, regressions, break-even | `.venv/bin/python scripts/speedup_distribution_table.py --out <file.json>` | all 28 paper cells |
 | **revision:** uninformed-writer controls on `C1` and `P1-1b` | `.venv/bin/python scripts/rev_r2_d3_compare.py` · `scripts/rev_r2_d3b_compare.py` | the control stores, see below |

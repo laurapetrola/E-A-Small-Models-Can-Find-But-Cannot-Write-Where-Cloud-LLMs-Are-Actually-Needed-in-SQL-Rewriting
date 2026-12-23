@@ -9,7 +9,10 @@ Reads only the stores (`.cache/suggestions_*`). No database, no LLM, no server.
   - IMDb: ALWAYS full scale. In the JOB cells `VERIFY_DB_URI` is the SAME `DB_URI` (same complete
     instance, larger budget), so an "SF1 fallback" there does not switch instances.
 The others depended on the SF1 instance (equivalence, timing, or both).
-Six pre-`perf_scale` runs (before 2026-08-24) lack the tag and are counted as full scale.
+Frame F1 (2026-12-22): exclusions and reclassifications come ONLY from the manifest
+`documentation/experiments/revision_edbt27/f1_exclusions.json`, through `f1_frame` — 40 lands excluded
+(q25 vacuous/non-equivalent on SF1) and the six pre-`perf_scale` runs with SF1-range runtimes counted
+as SF1-dependent. `P1_FRAME=base` reproduces the pre-revalidation base (487 lands).
 
 Per cell:
   - total coverage    = queries with ≥1 land (any scale)       / queries in the cell
@@ -26,6 +29,7 @@ import collections, glob, json, statistics as st, sys
 
 sys.path.insert(0, "scripts")
 from gen_table_T1 import CELLS, STORE_FILTER  # noqa: E402
+import f1_frame as F  # noqa: E402
 
 
 def pct(v, q):
@@ -41,12 +45,10 @@ def fmt(v):
     return f"{st.median(v):.1f}% [{pct(v, .25):.1f}–{pct(v, .75):.1f}] (n={len(v)})"
 
 
-def full_scale(r, e, ds):
-    """True if the land was adjudicated AND timed on the complete instance (see module docstring)."""
-    if ds == "IMDb":
-        return True
-    return (not e.get("original_floor_ms") and not r.get("float_sensitive_sf1_only")
-            and e.get("perf_scale") != "SF1")
+def full_scale(r, e, ds, path=None):
+    """True if the land was adjudicated AND timed on the complete instance (see module docstring).
+    The rule lives in `f1_frame.full_scale` (it includes the pre-logging reclassification)."""
+    return F.full_scale(r, ds, path)
 
 
 def main():
@@ -69,13 +71,13 @@ def main():
             if r.get("outcome") == "timeout" and not w:
                 continue
             h = r.get("query_hash"); qs.add(h); runs += 1
-            if r.get("outcome") != "rewrite_correct":
+            if not F.accepted(r, f):
                 continue
             e = ((r.get("metrics") or {}).get("execution_time") or {}) or {}
             l_all += 1; q_all.add(h)
             if r.get("improvement_pct") is not None:
                 ga.append(r["improvement_pct"])
-            if full_scale(r, e, ds):
+            if full_scale(r, e, ds, f):
                 l20 += 1; q20.add(h)
                 if e.get("improvement_pct") is not None:
                     gs.append(e["improvement_pct"])
@@ -90,6 +92,9 @@ def main():
           f"**{T['c20']}/{T['q']}** | {T['la']} | **{T['l20']}** | {fmt(gall)} | **{fmt(g20)}** |")
     print(f"\nlands: {T['la']} · full scale: {T['l20']} · SF1-dependent: {T['la'] - T['l20']} · "
           f"full-scale cell-query pairs: {T['c20']}/{T['q']} · full-scale gain: {fmt(g20)}")
+    print(f"cell-query pairs with >=1 land (no truncation): {T['ca']}/{T['q']} · gain over all lands: "
+          f"{fmt(gall)} · {F.describe()}")
+    return {"T": dict(T), "gall": gall, "g20": g20}
 
 
 if __name__ == "__main__":

@@ -6,7 +6,12 @@ it declares each cell's `n`, which is what protects every other table from cross
 
 Output: Markdown (for the skeleton) and the source for the paper's LaTeX table.
 """
-import glob, json, collections, re, statistics, sys
+import glob, json, collections, os, re, statistics, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# 2026-12-22, FRAME F1: exclusions and reclassifications come ONLY from the manifest
+# (f1_exclusions.json), through f1_frame. `P1_FRAME=base` reproduces the pre-revalidation numbers.
+import f1_frame as F  # noqa: E402
 
 CELLS = {
     "p1_qwen_aided_local_raw":                ("L0c", "raw", "TPC-DS", "PG", "qwen", "—"),
@@ -104,7 +109,7 @@ def _cell_stats(store, cap=None, model_filter=None):
         if fl and fl not in str(r.get("model")):
             continue
         w = r.get("writer"); w = w.get("model") if isinstance(w, dict) else w
-        o = r.get("outcome")
+        o = F.outcome(r, f)          # land excluded in the active frame => "excluded" (still a run)
         if o == "timeout" and not w:
             continue
         per[r.get("query_hash")].append(o)
@@ -130,20 +135,18 @@ def _cell_stats(store, cap=None, model_filter=None):
     return reach, len(per), sum(len(v) for v in per.values()), consistent, outcomes, causes
 
 
-def full_scale(r, ds):
+def full_scale(r, ds, path=None):
     """Land adjudicated AND timed on the complete instance — SAME rule as `rev_r1_sf20_primary.py`.
 
     - IMDb: ALWAYS full scale (in the JOB cells `VERIFY_DB_URI` is the same `DB_URI`).
     - TPC-DS: no `original_floor_ms`, no `float_sensitive_sf1_only` and no `perf_scale == "SF1"`
       (the performance fallback times BOTH sides on SF1 when SF20 shows no gain).
     `perf_scale` lives in `metrics.execution_time`, not at the top level of the record. It exists
-    since 2026-08-24; six earlier runs without the tag are counted as full scale.
+    since 2026-08-24; the six earlier untagged runs with SF1-range runtimes are RECLASSIFIED as
+    SF1-dependent by the manifest list `pre_logging_para_sf1` (frame F1, 2026-12-22).
+    The rule lives in `f1_frame.full_scale`; do not duplicate it here.
     """
-    if ds == "IMDb":
-        return True
-    e = ((r.get("metrics") or {}).get("execution_time") or {}) or {}
-    return (not e.get("original_floor_ms") and not r.get("float_sensitive_sf1_only")
-            and e.get("perf_scale") != "SF1")
+    return F.full_scale(r, ds, path)
 
 
 def _reach_full(store, cap=3):
@@ -161,7 +164,7 @@ def _reach_full(store, cap=3):
         w = r.get("writer"); w = w.get("model") if isinstance(w, dict) else w
         if r.get("outcome") == "timeout" and not w:
             continue
-        per[r.get("query_hash")].append(r.get("outcome") == "rewrite_correct" and full_scale(r, ds))
+        per[r.get("query_hash")].append(F.accepted(r, f) and full_scale(r, ds, f))
     return sum(1 for v in per.values() if any(v[:cap]))
 
 
@@ -182,8 +185,8 @@ def t2():
 def t3():
     print("\n\n## T3 — THE WRITER'S LAW *(everything truncated to n=3)*\n")
     print("| model | raw (full) | + **LOCAL** writer (full) [Δ] | + **CLOUD** writer (full) [Δ] | "
-          "cloud−raw gain (full) |")
-    print("|---|---|---|---|---|")
+          "cloud−raw gain (full) | Net/Hdr |")
+    print("|---|---|---|---|---|---|")
     for model, sr, sl, sc in [("`mistral`", "p1_mistral_raw", "p1_mistral_aided_local", "p1cloud_mistral_flash"),
                              ("`llama`", "p1_llama_raw", "p1_llama_aided_local", "p1cloud_llama_flash"),
                              ("`qwen3:8b`", "p1_qwen_aided_local_raw", "p1_qwen_aided_local", "p1cloud_qwen_flash"),
@@ -191,7 +194,7 @@ def t3():
         a, _, _, _, _, _ = _cell_stats(sr, 3); b, _, _, _, _, _ = _cell_stats(sl, 3); c, _, _, _, _, _ = _cell_stats(sc, 3)
         af, bf, cf = _reach_full(sr, 3), _reach_full(sl, 3), _reach_full(sc, 3)
         print(f"| {model} | {a}/21 ({af}) | **{b}** ({bf}) [{b-a:+d}] | **{c}** ({cf}) [{c-a:+d}] | "
-              f"{c-a:+d} ({cf-af:+d}) |")
+              f"{c-a:+d} ({cf-af:+d}) | {100*(c-a)/(21-a):.0f}% ({c-a:+d}/{21-a}) |")
     print("\n> With a **LOCAL** writer all four lose or tie; with a **CLOUD** one all gain, "
           "and the gain is **inversely proportional** to the finder's strength.")
 
@@ -275,16 +278,17 @@ def t7():
             if r.get("outcome") == "timeout" and not w:
                 continue
             qs.add(r.get("query_hash"))
-            if r.get("outcome") != "rewrite_correct":
+            if not F.accepted(r, f):
                 continue
             e = ((r.get("metrics") or {}).get("execution_time") or {}) or {}
-            full = full_scale(r, ds)
+            full = full_scale(r, ds, f)
             c["lands"] += 1
             c["full"] += full
             if ds != "IMDb":
                 c["floor"] += bool(e.get("original_floor_ms"))
                 c["float"] += bool(r.get("float_sensitive_sf1_only"))
                 c["perf"] += (e.get("perf_scale") == "SF1")
+                c["recl"] += F.reclassified(f)
             if full:
                 qs_full.add(r.get("query_hash"))
         # pairs count EVERY cell (the 542 denominator includes cells with zero lands)
@@ -306,9 +310,15 @@ def t7():
           f"adjudicated AND timed at full scale**, covering {tot['pairs_full']}/{tot['pairs']} "
           f"cell-query pairs.\n"
           f"> **{tot['lands'] - tot['full']} depended on SF1** (union of {tot['floor']} floor, "
-          f"{tot['float']} float-sensitive and {tot['perf']} `perf_scale` SF1; the signals overlap).\n"
-          "> IMDb always counts as full scale; six TPC-DS lands before 08-24 lack the `perf_scale` "
-          "tag and are counted as full scale.")
+          f"{tot['float']} float-sensitive, {tot['perf']} `perf_scale` SF1 and {tot['recl']} pre-logging "
+          f"runs reclassified by the manifest; the signals overlap).\n"
+          f"> IMDb always counts as full scale. {F.describe()}"
+          + (" — the six pre-`perf_scale` runs with SF1-range runtimes count as SF1-dependent "
+             "(one of them, AL q25, is excluded: exclusion takes precedence over reclassification)."
+             if F.FRAME != "base" else
+             " — no reclassification: the six pre-`perf_scale` runs count as full scale."))
+    return tot
 
 if __name__ == "__main__":
+    print(f"<!-- {F.describe()} -->")
     main(); t2(); t3(); t4(); t6(); t7()

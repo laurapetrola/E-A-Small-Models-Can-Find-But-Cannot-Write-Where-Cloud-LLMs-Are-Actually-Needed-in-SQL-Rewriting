@@ -31,8 +31,8 @@ NOS = {
  "TB": (3.19, 2.78,1.86, 0.62, "INCOMPLETE ATTEMPT","no strategy, no rewrite\nnever in a denominator","0.93", True),
  "MF": (6.52, 2.52,1.52, 0.50, "Mechanical Failure (mech_f)", "does not execute / timeout", "0.93", False),
  "EQ": (6.52, 1.86,1.52, 0.50, "Semantic Divergence (sem_d)", "hash mismatch",             "0.93", False),
- "NG": (6.52, 1.00,1.52, 0.50, "No Gain (neu / reg)",         "S=1, no runtime gain",      "0.93", False),
- "LD": (6.52, 0.34,1.52, 0.50, "Speedup (spd)",               "S=1, faster beyond threshold", "white", False),
+ "NG": (6.52, 1.00,1.52, 0.50, "No Gain (neu / reg)",         "S=1, gain < threshold",      "0.93", False),
+ "LD": (6.52, 0.34,1.52, 0.50, "Speedup (spd)",               "S=1, gain ≥ threshold", "white", False),
 }
 ARROWS = [("Q","F",""), ("F","W",""), ("W","S1",""),
          ("S1","MF",""), ("S1","EQ",""), ("S1","NG",""), ("S1","LD","")]

@@ -25,10 +25,16 @@ import glob
 import json
 import os
 import statistics as st
+import sys
 from collections import Counter, defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+# 2026-12-22, FRAME F1: q25 lands on SF1 (vacuous) are removed through the manifest `f1_exclusions.json`:
+#   `controles_q25_sf1` in arms A/B and `S2_q25_sf1` in the original cell. The run stays in the
+#   denominator (effective outcome = "excluded"). `P1_FRAME=base` reproduces the pre-revalidation numbers.
+import f1_frame as F  # noqa: E402
 
 MAN = json.load(open("documentation/experiments/revision_edbt27/arm_b_pairing_c1.json"))
 QNAME = {p["query_hash"]: p["query"] for p in MAN["pairs"]}
@@ -47,6 +53,8 @@ def load(store: str, only_files: set[str] | None = None, n: int = 3):
         r = json.load(open(f))
         if is_socket_timeout(r):
             sock += 1; continue
+        if r.get("outcome") == "rewrite_correct" and (F.control_excluded(f) or F.excluded(f)):
+            r["outcome"] = "excluded"
         per[r.get("query_hash")].append(r)
     return {h: v[:n] for h, v in per.items()}, sock
 
@@ -163,6 +171,23 @@ def main() -> None:
         print(f"   MAXIMUM impact of the advantage: overall acceptance {tot_land}/{tot} = {100*tot_land/tot:.0f}% · "
               f"worst case (the {g2_land} G2 lands counted as not accepted) "
               f"{tot_land-g2_land}/{tot} = {100*(tot_land-g2_land)/tot:.0f}%")
+
+    # ── A × B per stratum (same (q, k)) + cut without null σ ──
+    tab = {k: [0, 0, 0] for k in strata}
+    for h, v in B_per.items():
+        ps = [p for p in MAN["pairs"] if p["query_hash"] == h]
+        for p, ra, rb in zip(ps, A_per.get(h, []), v):
+            t = tab[stratum(p)]
+            t[0] += 1; t[1] += ra.get("outcome") == "rewrite_correct"; t[2] += rb.get("outcome") == "rewrite_correct"
+    print("── A × B per stratum:")
+    for k, (n, a, b) in tab.items():
+        print(f"   {k:15s} A {a}/{n} · B {b}/{n}")
+    ok = [t for k, t in tab.items() if k in ("G1 accepted@1", "G2 accepted@2-3")]
+    nn = [t for k, t in tab.items() if k != "null"]
+    print(f"   original σ accepted (G1+G2): A {sum(t[1] for t in ok)}/{sum(t[0] for t in ok)} · "
+          f"B {sum(t[2] for t in ok)}/{sum(t[0] for t in ok)}")
+    print(f"   without null σ: A {sum(t[1] for t in nn)}/{sum(t[0] for t in nn)} · B {sum(t[2] for t in nn)}/{sum(t[0] for t in nn)}"
+          f"   ({F.describe()})")
 
     vm = Counter(r.get("verification_mode") for per in (A_per, B_per) for v in per.values() for r in v)
     sf = Counter(r.get("scale_factor") for per in (A_per, B_per) for v in per.values() for r in v)
